@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +33,20 @@ class Settings(BaseSettings):
     job_interval_minutes: int = Field(default=30, gt=0)
     sms_fallback_delay_minutes: int = Field(default=30, gt=0)
     min_anticipacion_horas: int = Field(default=0, ge=0)
+    recordatorio_tipos: str = "24h,2h"  # comma-separated subset of: 24h, 2h
+    telefono_hash_key: SecretStr | None = (
+        None  # HMAC key for telefono_hash; required if not DRY_RUN
+    )
+    pending_alerta_minutos: int = Field(default=10, gt=0)  # stale 'pending' rows -> review alert
+
+    @field_validator("recordatorio_tipos")
+    @classmethod
+    def _validar_tipos(cls, valor: str) -> str:
+        tipos = [t.strip() for t in valor.split(",") if t.strip()]
+        invalidos = sorted(set(tipos) - {"24h", "2h"})
+        if not tipos or invalidos:
+            raise ValueError(f"RECORDATORIO_TIPOS must be a subset of 24h,2h (got {valor!r})")
+        return ",".join(dict.fromkeys(tipos))
 
 
 @lru_cache

@@ -66,3 +66,20 @@ class RecordatorioEnviado(Base):
     actualizado_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
     )
+
+
+class CursorVentana(Base):
+    """End (exclusive) of the last processed window per reminder type.
+
+    The next run starts its window here, so delayed or skipped runs leave no gaps.
+    """
+
+    __tablename__ = "cursores_ventana"
+
+    tipo: Mapped[TipoRecordatorio] = mapped_column(
+        _str_enum(TipoRecordatorio, "tipo_cursor"), primary_key=True
+    )
+    hasta_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    actualizado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
+    )
