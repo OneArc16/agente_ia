@@ -1,6 +1,7 @@
 """Application settings loaded exclusively from environment variables."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -39,6 +40,8 @@ class Settings(BaseSettings):
         None  # HMAC key for telefono_hash; required if not DRY_RUN
     )
     pending_alerta_minutos: int = Field(default=10, gt=0)  # stale 'pending' rows -> review alert
+    agenda_backend: Literal["stub"] = "stub"  # real source not defined yet; stub needs DRY_RUN
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     @field_validator("recordatorio_tipos")
     @classmethod
