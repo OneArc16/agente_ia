@@ -7,20 +7,22 @@ Errors:    https://developers.facebook.com/documentation/business-messaging/what
 import logging
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import httpx
-from tenacity import (
-    RetryError,
-    Retrying,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
 from tenacity.wait import WaitBaseT
 
+from app.channels.comun import (
+    ErrorTransitorio,
+    ResultadoEnvio,
+    es_transitorio_http,
+    espera_por_defecto,
+    post_con_reintentos,
+    sin_datos_personales,
+)
 from app.config import Settings
 from app.telefonos import enmascarar
+
+__all__ = ["ResultadoEnvio", "WhatsAppClient", "WhatsAppConfigError"]
 
 logger = logging.getLogger(__name__)
 
@@ -36,30 +38,9 @@ class WhatsAppConfigError(RuntimeError):
     pass
 
 
-@dataclass(frozen=True)
-class ResultadoEnvio:
-    ok: bool
-    dry_run: bool = False
-    message_id: str | None = None
-    http_status: int | None = None
-    error_codigo: str | None = None
-    error_detalle: str | None = None
-
-
-class _ErrorTransitorio(Exception):
-    def __init__(self, resultado: ResultadoEnvio) -> None:
-        super().__init__(resultado.error_codigo)
-        self.resultado = resultado
-
-
 def sanitizar_parametro(valor: str) -> str:
     """Template text params cannot contain newlines/tabs or long runs of spaces."""
     return " ".join(str(valor).split())
-
-
-def _sin_datos_personales(texto: str) -> str:
-    """Drop digit runs that could be phone numbers and cap length."""
-    return re.sub(r"\d{7,}", "<num>", texto)[:500]
 
 
 class WhatsAppClient:
@@ -74,7 +55,7 @@ class WhatsAppClient:
         self._dry_run = settings.dry_run
         self._http = http_client
         self._max_intentos = max_intentos
-        self._espera = espera or wait_exponential(multiplier=1, min=1, max=20)
+        self._espera = espera or espera_por_defecto()
         if not self._dry_run:
             self._validar_config()
 
@@ -129,17 +110,16 @@ class WhatsAppClient:
             )
             return ResultadoEnvio(ok=True, dry_run=True)
 
-        try:
-            for intento in Retrying(
-                stop=stop_after_attempt(self._max_intentos),
-                wait=self._espera,
-                retry=retry_if_exception_type(_ErrorTransitorio),
-                reraise=False,
-            ):
-                with intento:
-                    resultado = self._post(payload)
-        except RetryError as exc:
-            resultado = exc.last_attempt.exception().resultado
+        token = self._settings.meta_access_token.get_secret_value()
+        resultado = post_con_reintentos(
+            self._http,
+            self._url(),
+            json=payload,
+            headers={"Authorization": f"Bearer {token}"},
+            interpretar=self._interpretar,
+            max_intentos=self._max_intentos,
+            espera=self._espera,
+        )
 
         if resultado.ok:
             logger.info("whatsapp sent to=%s status=%s", destino, resultado.http_status)
@@ -151,21 +131,6 @@ class WhatsAppClient:
                 resultado.error_codigo,
             )
         return resultado
-
-    def _post(self, payload: dict) -> ResultadoEnvio:
-        token = self._settings.meta_access_token.get_secret_value()
-        headers = {"Authorization": f"Bearer {token}"}
-        cliente = self._http or httpx.Client(timeout=15.0)
-        try:
-            respuesta = cliente.post(self._url(), json=payload, headers=headers)
-        except httpx.TransportError as exc:
-            raise _ErrorTransitorio(
-                ResultadoEnvio(ok=False, error_codigo="network", error_detalle=type(exc).__name__)
-            ) from None
-        finally:
-            if self._http is None:
-                cliente.close()
-        return self._interpretar(respuesta)
 
     def _interpretar(self, respuesta: httpx.Response) -> ResultadoEnvio:
         try:
@@ -186,13 +151,8 @@ class WhatsAppClient:
             ok=False,
             http_status=respuesta.status_code,
             error_codigo=str(codigo) if codigo is not None else f"http_{respuesta.status_code}",
-            error_detalle=_sin_datos_personales(detalle) or None,
+            error_detalle=sin_datos_personales(detalle) or None,
         )
-        transitorio = (
-            codigo in CODIGOS_TRANSITORIOS
-            or respuesta.status_code == 429
-            or respuesta.status_code >= 500
-        )
-        if transitorio:
-            raise _ErrorTransitorio(resultado)
+        if codigo in CODIGOS_TRANSITORIOS or es_transitorio_http(respuesta.status_code):
+            raise ErrorTransitorio(resultado)
         return resultado

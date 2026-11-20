@@ -87,12 +87,13 @@ def _cita(id_="c1", inicio=EN_24H, **kw) -> Cita:
     return Cita(**base)
 
 
-def _servicio(sessions, citas, whatsapp=None, reloj=None, **settings_overrides):
+def _servicio(sessions, citas, whatsapp=None, reloj=None, sms=None, **settings_overrides):
     return ServicioRecordatorios(
         _settings(**settings_overrides),
         sessions,
         StubAgendaRepository(citas),
         whatsapp or FakeWhatsApp(),
+        sms=sms,
         reloj=reloj or Reloj(T0),
     )
 
@@ -306,3 +307,115 @@ def test_missing_required_settings_fail_fast_outside_dry_run(sessions, campo):
 def test_invalid_recordatorio_tipos_rejected():
     with pytest.raises(ValueError):
         _settings(recordatorio_tipos="24h,1h")
+
+
+# ---- SMS fallback --------------------------------------------------------
+
+FALLO_WA = ResultadoEnvio(ok=False, http_status=400, error_codigo="131026")
+SMS_ON = dict(sms_enabled=True, brevo_api_key="brevo-test-key", brevo_sms_sender="Clinica")
+
+
+class FakeSms:
+    def __init__(self, resultado: ResultadoEnvio | None = None) -> None:
+        self.enviados: list[tuple[str, str]] = []
+        self._resultado = resultado or ResultadoEnvio(ok=True, message_id="777", http_status=201)
+
+    def enviar_sms(self, to_e164: str, contenido: str) -> ResultadoEnvio:
+        self.enviados.append((to_e164, contenido))
+        return self._resultado
+
+
+def _por_canal(sessions) -> dict[Canal, RecordatorioEnviado]:
+    return {f.canal: f for f in _filas(sessions)}
+
+
+def test_sms_disabled_by_default_whatsapp_failure_is_failed_and_alerted(sessions, caplog):
+    sms = FakeSms()
+    with caplog.at_level(logging.ERROR):
+        resumen = _servicio(sessions, [_cita()], FakeWhatsApp([FALLO_WA]), sms=sms).ejecutar()
+    assert sms.enviados == []
+    filas = _por_canal(sessions)
+    assert set(filas) == {Canal.WHATSAPP}
+    assert filas[Canal.WHATSAPP].estado is EstadoRecordatorio.FAILED
+    assert resumen.alertas == 1 and resumen.fallidas == 1
+    assert "ALERT" in caplog.text and "whatsapp_failed_sms_disabled" in caplog.text
+    assert "3001234567" not in caplog.text
+
+
+def test_sms_disabled_does_not_require_brevo_settings(sessions):
+    servicio = _servicio(sessions, [_cita()], brevo_api_key=None, brevo_sms_sender=None)
+    assert servicio.ejecutar().enviadas == 1
+
+
+def test_whatsapp_success_never_sends_sms(sessions):
+    sms = FakeSms()
+    _servicio(sessions, [_cita()], sms=sms, **SMS_ON).ejecutar()
+    assert sms.enviados == []
+    assert set(_por_canal(sessions)) == {Canal.WHATSAPP}
+
+
+def test_sms_enabled_whatsapp_failure_falls_back_to_sms(sessions):
+    sms = FakeSms()
+    resumen = _servicio(sessions, [_cita()], FakeWhatsApp([FALLO_WA]), sms=sms, **SMS_ON).ejecutar()
+    assert len(sms.enviados) == 1
+    to, texto = sms.enviados[0]
+    assert to == "+573001234567"
+    assert texto == (
+        "Recordatorio: cita el viernes 20 de noviembre 6:45 a. m. en Sede Centro. "
+        "Info: 605 000 0000."
+    )
+    filas = _por_canal(sessions)
+    assert filas[Canal.WHATSAPP].estado is EstadoRecordatorio.FAILED
+    assert filas[Canal.SMS].estado is EstadoRecordatorio.SENT
+    assert filas[Canal.SMS].provider_message_id == "777"
+    assert (resumen.sms_enviados, resumen.alertas) == (1, 0)
+
+
+def test_sms_fallback_is_idempotent(sessions):
+    sms = FakeSms()
+    citas = [_cita()]
+    _servicio(sessions, citas, FakeWhatsApp([FALLO_WA]), sms=sms, **SMS_ON).ejecutar()
+    with sessions() as s:
+        s.query(CursorVentana).delete()
+        s.commit()
+    _servicio(sessions, citas, FakeWhatsApp([FALLO_WA]), sms=sms, **SMS_ON).ejecutar()
+    assert len(sms.enviados) == 1
+    assert len(_filas(sessions)) == 2
+
+
+def test_sms_fallback_respects_sms_opt_in(sessions, caplog):
+    sms = FakeSms()
+    with caplog.at_level(logging.ERROR):
+        resumen = _servicio(
+            sessions, [_cita(opt_in_sms=False)], FakeWhatsApp([FALLO_WA]), sms=sms, **SMS_ON
+        ).ejecutar()
+    assert sms.enviados == []
+    assert resumen.alertas == 1
+    assert "whatsapp_failed_sin_opt_in_sms" in caplog.text
+
+
+def test_both_channels_failing_records_both_and_alerts(sessions, caplog):
+    sms = FakeSms(ResultadoEnvio(ok=False, http_status=400, error_codigo="not_enough_credits"))
+    with caplog.at_level(logging.ERROR):
+        resumen = _servicio(
+            sessions, [_cita()], FakeWhatsApp([FALLO_WA]), sms=sms, **SMS_ON
+        ).ejecutar()
+    filas = _por_canal(sessions)
+    assert filas[Canal.SMS].estado is EstadoRecordatorio.FAILED
+    assert filas[Canal.SMS].error_codigo == "not_enough_credits"
+    assert (resumen.sms_fallidos, resumen.alertas) == (1, 1)
+    assert "whatsapp_and_sms_failed" in caplog.text
+
+
+@pytest.mark.parametrize("campo", ["brevo_api_key", "brevo_sms_sender"])
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_sms_enabled_validates_brevo_settings_at_startup(sessions, campo, dry_run):
+    from app.channels.sms import SmsConfigError
+
+    with pytest.raises(SmsConfigError):
+        _servicio(sessions, [], sms=FakeSms(), dry_run=dry_run, **{**SMS_ON, campo: None})
+
+
+def test_sms_enabled_without_client_fails_at_startup(sessions):
+    with pytest.raises(RecordatoriosConfigError):
+        _servicio(sessions, [], sms=None, **SMS_ON)

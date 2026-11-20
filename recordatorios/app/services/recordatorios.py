@@ -21,7 +21,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agenda.base import ESTADOS_RECORDABLES, AgendaRepository, Cita
-from app.channels.whatsapp import ResultadoEnvio
+from app.channels.comun import ResultadoEnvio
+from app.channels.sms import texto_recordatorio, validar_config_sms
 from app.config import Settings
 from app.models import (
     Canal,
@@ -42,6 +43,10 @@ class CanalPlantilla(Protocol):
     def enviar_plantilla(self, to_e164: str, parametros: Sequence[str]) -> ResultadoEnvio: ...
 
 
+class CanalSms(Protocol):
+    def enviar_sms(self, to_e164: str, contenido: str) -> ResultadoEnvio: ...
+
+
 class RecordatoriosConfigError(RuntimeError):
     pass
 
@@ -53,6 +58,9 @@ class Resumen:
     omitidas: int = 0
     fallidas: int = 0
     pendientes_revision: int = 0
+    sms_enviados: int = 0
+    sms_fallidos: int = 0
+    alertas: int = 0
     motivos_omision: dict[str, int] = field(default_factory=dict)
 
     def omitir(self, motivo: str) -> None:
@@ -77,12 +85,14 @@ class ServicioRecordatorios:
         session_factory: sessionmaker[Session],
         agenda: AgendaRepository,
         whatsapp: CanalPlantilla,
+        sms: CanalSms | None = None,
         reloj: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._s = settings
         self._sessions = session_factory
         self._agenda = agenda
         self._whatsapp = whatsapp
+        self._sms = sms if settings.sms_enabled else None
         self._reloj = reloj
         self._intervalo = timedelta(minutes=settings.job_interval_minutes)
         self._tipos = [TipoRecordatorio(t) for t in settings.recordatorio_tipos.split(",")]
@@ -97,6 +107,10 @@ class ServicioRecordatorios:
             ]
             if faltantes:
                 raise RecordatoriosConfigError(f"missing settings: {', '.join(faltantes)}")
+        if settings.sms_enabled:
+            validar_config_sms(settings)  # SMS on: Brevo settings must exist at startup
+            if sms is None:
+                raise RecordatoriosConfigError("SMS_ENABLED=true but no SMS client was provided")
 
     # ---- public API -------------------------------------------------------
 
@@ -110,13 +124,16 @@ class ServicioRecordatorios:
                 self._procesar_tipo(session, tipo, ahora, resumen)
         logger.info(
             "run summary dry_run=%s evaluadas=%d enviadas=%d omitidas=%d fallidas=%d "
-            "pendientes_revision=%d motivos=%s",
+            "pendientes_revision=%d sms_enviados=%d sms_fallidos=%d alertas=%d motivos=%s",
             self._s.dry_run,
             resumen.evaluadas,
             resumen.enviadas,
             resumen.omitidas,
             resumen.fallidas,
             resumen.pendientes_revision,
+            resumen.sms_enviados,
+            resumen.sms_fallidos,
+            resumen.alertas,
             resumen.motivos_omision,
         )
         return resumen
@@ -185,7 +202,9 @@ class ServicioRecordatorios:
             resumen.enviadas += 1
             return
 
-        fila = self._reclamar(session, cita, ventana.tipo, telefono or cita.telefono)
+        fila = self._reclamar(
+            session, cita, ventana.tipo, telefono or cita.telefono, Canal.WHATSAPP
+        )
         if fila is None:
             resumen.omitir("ya_reclamado")
             return
@@ -205,21 +224,80 @@ class ServicioRecordatorios:
             fila.estado = EstadoRecordatorio.SENT
             fila.provider_message_id = resultado.message_id
             resumen.enviadas += 1
+            session.commit()
+            return
+        fila.estado = EstadoRecordatorio.FAILED
+        fila.error_codigo = resultado.error_codigo
+        fila.error_detalle = resultado.error_detalle
+        resumen.fallidas += 1
+        session.commit()
+        self._tras_fallo_whatsapp(session, cita, ventana.tipo, telefono, resultado, resumen)
+
+    # ---- fallback ---------------------------------------------------------
+
+    def _tras_fallo_whatsapp(
+        self,
+        session: Session,
+        cita: Cita,
+        tipo: TipoRecordatorio,
+        telefono: str,
+        fallo_wa: ResultadoEnvio,
+        resumen: Resumen,
+    ) -> None:
+        """Synchronous fallback only: the status webhook is not active yet."""
+        if self._sms is None:
+            self._alertar(resumen, cita, tipo, "whatsapp_failed_sms_disabled", fallo_wa)
+            return
+        if not cita.opt_in_sms:
+            self._alertar(resumen, cita, tipo, "whatsapp_failed_sin_opt_in_sms", fallo_wa)
+            return
+        fila = self._reclamar(session, cita, tipo, telefono, Canal.SMS)
+        if fila is None:
+            return  # SMS already claimed for this cita/tipo
+        fecha, hora = fecha_hora_local(cita.inicio_utc, self._s.timezone)
+        contenido = texto_recordatorio(fecha, hora, cita.sede, self._s.clinica_telefono_contacto)
+        resultado = self._sms.enviar_sms(telefono, contenido)
+        if resultado.ok:
+            fila.estado = EstadoRecordatorio.SENT
+            fila.provider_message_id = resultado.message_id
+            resumen.sms_enviados += 1
         else:
             fila.estado = EstadoRecordatorio.FAILED
             fila.error_codigo = resultado.error_codigo
             fila.error_detalle = resultado.error_detalle
-            resumen.fallidas += 1
+            resumen.sms_fallidos += 1
         session.commit()
+        if not resultado.ok:
+            self._alertar(resumen, cita, tipo, "whatsapp_and_sms_failed", fallo_wa, resultado)
+
+    def _alertar(
+        self,
+        resumen: Resumen,
+        cita: Cita,
+        tipo: TipoRecordatorio,
+        motivo: str,
+        fallo_wa: ResultadoEnvio,
+        fallo_sms: ResultadoEnvio | None = None,
+    ) -> None:
+        resumen.alertas += 1
+        logger.error(
+            "ALERT reminder not delivered, manual follow-up required cita=%s tipo=%s motivo=%s "
+            "wa_error=%s sms_error=%s",
+            cita.id,
+            tipo,
+            motivo,
+            fallo_wa.error_codigo,
+            fallo_sms.error_codigo if fallo_sms else None,
+        )
 
     def _reclamar(
-        self, session: Session, cita: Cita, tipo: TipoRecordatorio, telefono: str
+        self, session: Session, cita: Cita, tipo: TipoRecordatorio, telefono: str, canal: Canal
     ) -> RecordatorioEnviado | None:
         clave = self._s.telefono_hash_key.get_secret_value().encode()
         fila = RecordatorioEnviado(
             cita_id=cita.id,
             tipo=tipo,
-            canal=Canal.WHATSAPP,
+            canal=canal,
             estado=EstadoRecordatorio.PENDING,
             telefono_hash=hash_telefono(telefono, clave),
         )

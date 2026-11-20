@@ -21,7 +21,8 @@ class Settings(BaseSettings):
     wa_template_name: str = "recordatorio_cita"
     wa_template_lang: str = "es"
 
-    # Brevo
+    # Brevo SMS fallback (disabled by default; Brevo settings are only required when enabled)
+    sms_enabled: bool = False
     brevo_api_key: SecretStr | None = None
     brevo_sms_sender: str | None = Field(default=None, max_length=11)
 
