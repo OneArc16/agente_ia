@@ -22,7 +22,7 @@ Branch: `feat/reporte-atenciones` · Delivery: ask-on-risk · Test runner: `pyte
 | T3 | S5 | inline | done | ce3a301 |
 | T4 | S6, S7 | inline | done | e0ace05 |
 | T5 | S3, S4 | inline | done | 1a08838 |
-| T6 | S6 | inline | pending | |
+| T6 | S6 | inline | done | 2d20791 |
 
 - T1: scaffold `reporte_atenciones/` (pyproject, config, read-only MySQL engine, masked logging).
 - T2: attentions repository: schema join discovery + query for a date (attended rows + Cumplida count).
