@@ -19,9 +19,9 @@ Branch: `feat/reporte-atenciones` · Delivery: ask-on-risk · Test runner: `pyte
 |---|---|---|---|---|
 | T1 | S1, S7 | inline | done | 4be8647 |
 | T2 | S1, S2 | inline | done | 7533bfa |
-| T3 | S5 | inline | pending | |
-| T4 | S6, S7 | inline | pending | |
-| T5 | S3, S4 | inline | pending | |
+| T3 | S5 | inline | done | ce3a301 |
+| T4 | S6, S7 | inline | done | e0ace05 |
+| T5 | S3, S4 | inline | done | 1a08838 |
 | T6 | S6 | inline | pending | |
 
 - T1: scaffold `reporte_atenciones/` (pyproject, config, read-only MySQL engine, masked logging).
@@ -43,3 +43,5 @@ Route evidence: no Writer trigger (units depend on each other; single session) �
 - **L6** (evidence): DB `dnaplus_web_magdalena`, MySQL 8.0.42, 824 tables. `agenda` last 30 days: Atendido 2147, Asignada 704, Sin asignar 693, Cumplida 68; column `Cumplida` always NULL. Lookup tables: `usuarios`, `sedes`, `entidades_adm`. DB user has write privileges → code enforces READ ONLY sessions.
 - **L7** (decision): new project folder `reporte_atenciones/`; recordatorios paused (kept intact). Local SQLite file for the send log (single table, no extra infra).
 - **L8** (evidence, T2): joins verified on production with aggregate counts (620/620 last 7 days): usuarios.IdUsuario, empleados.`Código_empleado`, sedes.IdSede, contratos.idContrato -> tventidades.Codigo (entidades_adm does not match: codes carry regime suffixes). `agenda.Programa` always NULL -> dropped. Session read-only verified (`@@transaction_read_only = 1`). 2026-11-27: 117 attended, 6 activated-not-closed, 0 missing fields, 3.4 s.
+- **L9** (evidence, T5): dry run against production: 2026-11-27 atendidas=117 activadas_sin_cerrar=6 attachment 13,784 bytes; 2026-11-30 (08:09) atendidas=11. 63 tests pass.
+- **L10** (evidence, T6): Graph app-only scoped with Exchange RBAC for Applications; Entra Mail.Send must NOT be granted (additive tenant-wide). README documents admin setup. Pending from user: recipients, sender mailbox, deploy host, Graph app registration.
