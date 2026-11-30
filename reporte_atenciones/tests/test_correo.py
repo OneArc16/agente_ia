@@ -30,7 +30,7 @@ def _settings(**overrides) -> Settings:
 
 
 def _reporte() -> Reporte:
-    return construir_reporte(DatosDia(date(2026, 11, 27), [], activadas_sin_cerrar=0))
+    return construir_reporte(DatosDia(date(2026, 11, 27), []))
 
 
 def _cliente(**overrides) -> ClienteBrevo:

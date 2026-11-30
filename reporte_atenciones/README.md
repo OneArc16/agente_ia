@@ -2,7 +2,7 @@
 
 Todos los días a las **5:30 p. m. (hora de Bogotá)** consulta en DNA Plus (MySQL) las atenciones realizadas en el día y envía un correo por **Brevo** con:
 
-- **Cuerpo:** total de atendidas, citas activadas sin cerrar y desglose por médico, sede, entidad y tipo de cita.
+- **Cuerpo:** totales del día y, **por médico y por entidad**, cuántos atendidos, inasistentes, no se atendieron y cupos libres. Además, atendidos por sede y por tipo de cita.
 - **Adjunto:** Excel `atenciones_AAAA-MM-DD.xlsx` con una fila por atención (hora, documento, paciente, médico, sede, entidad, tipo de cita) y una hoja de resumen.
 
 > **Seguridad:** la base se abre siempre en modo **solo lectura** (`SET SESSION TRANSACTION READ ONLY`). El correo y el Excel **no incluyen datos clínicos**, pero el Excel sí contiene datos personales (Ley 1581 de 2012): enviar solo a correos institucionales. El Excel pasa por Brevo, que actúa como encargado del tratamiento: debe estar cubierto en el contrato o los términos aceptados con Brevo.
@@ -59,7 +59,11 @@ Variables de entorno o `.env` (plantilla: [`.env.example`](.env.example)).
 | Tema | Decisión |
 |---|---|
 | Atención realizada | Cita de `agenda` con `Estado = 'Atendido'` y `fecha_cita` = fecha del reporte |
-| Activadas sin cerrar | Citas con `Estado = 'Cumplida'` (el paciente llegó, no se cerró como atendida). Se informan aparte, no suman |
+| Inasistentes | `Estado = 'Asignada'` (cita asignada a la que el paciente no asistió) |
+| No se atendieron | `Estado = 'Cumplida'` (cita activada, no cerrada como atendida) |
+| Cupos libres | `Estado = 'Sin asignar'`. No tienen paciente ni entidad: en el cuadro por entidad van en la fila "Sin entidad (cupos libres)" |
+| Entidad | La del contrato de la cita; si no tiene, la EPS registrada del paciente |
+| Tipo de cita | Nombre según `tipoconsultas` (no el código CUPS) |
 | Datos | `usuarios` (paciente), `empleados` (médico), `sedes`, `contratos` → `tventidades` (entidad). Solo columnas no clínicas |
 | Un correo por día | Registro local: un día enviado no se reenvía (salvo `--forzar`). Si falla, se reintenta a los 15 min, hasta 3 veces |
 | Caída a mitad de envío | El día queda `pending`; pasados 15 min se alerta y **no** se reenvía solo (el correo pudo haber salido). Revisar Enviados y usar `--forzar` |

@@ -1,6 +1,6 @@
 from datetime import date
 
-from app.atenciones import SIN_DATO, RepositorioAtenciones
+from app.atenciones import SIN_DATO, SIN_ENTIDAD_LIBRES, RepositorioAtenciones
 from tests.conftest import DIA
 
 
@@ -26,7 +26,12 @@ def test_missing_lookups_show_placeholder_instead_of_dropping_the_row(engine):
     datos = RepositorioAtenciones(engine).datos_del_dia(DIA)
     eva = datos.atenciones[2]
     assert eva.paciente == "EVA PRUEBA"
-    assert (eva.medico, eva.entidad) == (SIN_DATO, SIN_DATO)
+    assert eva.medico == SIN_DATO
+
+
+def test_entity_falls_back_to_patient_eps_when_contract_is_unknown(engine):
+    eva = RepositorioAtenciones(engine).datos_del_dia(DIA).atenciones[2]
+    assert eva.entidad == "NUEVA EPS"  # contract 9999 does not exist; patient EPS01
 
 
 def test_activated_not_closed_are_counted_separately(engine):
@@ -45,3 +50,15 @@ def test_appointment_type_shows_cups_name_without_duplicating_rows(engine):
     tipos = [a.tipo_cita for a in datos.atenciones]
     # 890201 appears twice in tipoconsultas but the attention is listed once
     assert tipos == ["CONSULTA ODONTOLOGICA", "CONSULTA MEDICINA GENERAL", "999999"]
+
+
+def test_counts_by_state_doctor_and_entity(engine):
+    conteos = RepositorioAtenciones(engine).datos_del_dia(DIA).conteos
+    assert sorted((c.estado, c.medico, c.entidad, c.cantidad) for c in conteos) == [
+        ("Asignada", "DRA. GOMEZ", "NUEVA EPS", 1),  # no contract -> patient EPS
+        ("Atendido", "(sin dato)", "NUEVA EPS", 1),
+        ("Atendido", "DR. PEREZ", "SANITAS", 1),
+        ("Atendido", "DRA. GOMEZ", "NUEVA EPS", 1),
+        ("Cumplida", "DRA. GOMEZ", "NUEVA EPS", 2),  # contract entity wins over patient EPS
+        ("Sin asignar", "DR. PEREZ", SIN_ENTIDAD_LIBRES, 1),
+    ]
