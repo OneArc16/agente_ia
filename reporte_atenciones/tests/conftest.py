@@ -1,0 +1,52 @@
+"""SQLite replica of the DNA Plus tables/columns used by the report (fake data only)."""
+
+from datetime import date
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.pool import StaticPool
+
+DIA = date(2026, 11, 30)
+
+_DDL = [
+    """CREATE TABLE agenda (idagenda INTEGER PRIMARY KEY, fecha_cita DATE, idhora VARCHAR(5),
+        idmedico VARCHAR(12), idusuario VARCHAR(18), IdSede INT, Entidad VARCHAR(50),
+        TipoCita VARCHAR(50), Estado VARCHAR(50))""",
+    """CREATE TABLE usuarios (IdUsuario INT PRIMARY KEY, `Identificación_usuario` VARCHAR(20),
+        `Tipo_identificación` VARCHAR(2), Primer_nombre VARCHAR(20), Segundo_nombre VARCHAR(20),
+        Primer_apellido VARCHAR(30), Segundo_apellido VARCHAR(30))""",
+    "CREATE TABLE empleados (`Código_empleado` VARCHAR(12) PRIMARY KEY, Nombre_empleado VARCHAR(40))",
+    "CREATE TABLE sedes (IdSede INT PRIMARY KEY, Sede VARCHAR(50))",
+    "CREATE TABLE contratos (idContrato INT PRIMARY KEY, Cod_entidad VARCHAR(30))",
+    "CREATE TABLE tventidades (Codigo VARCHAR(6) PRIMARY KEY, NombreEntidad VARCHAR(255))",
+]
+
+_DATOS = [
+    "INSERT INTO usuarios VALUES (1,'1000000001','CC','ANA',NULL,'PRUEBA','UNO'),"
+    "(2,'1000000002','TI','LUIS','  MARIO ','PRUEBA',NULL),(3,'1000000003','CC','EVA',NULL,'PRUEBA',NULL)",
+    "INSERT INTO empleados VALUES ('M1','DRA. GOMEZ'),('M2','DR. PEREZ')",
+    "INSERT INTO sedes VALUES (10,'SEDE CENTRO'),(20,'SEDE NORTE')",
+    "INSERT INTO contratos VALUES (5001,'EPS01'),(5002,'EPS02')",
+    "INSERT INTO tventidades VALUES ('EPS01','NUEVA EPS'),('EPS02','SANITAS')",
+    # attended today (3), one with unknown doctor/contract
+    "INSERT INTO agenda VALUES (1,'2026-11-30','08:00','M1','1',10,'5001','CONSULTA EXTERNA','Atendido')",
+    "INSERT INTO agenda VALUES (2,'2026-11-30','07:20','M2','2',20,'5002','CONTROL','Atendido')",
+    "INSERT INTO agenda VALUES (3,'2026-11-30','09:40','MX','3',10,'9999','CONSULTA EXTERNA','Atendido')",
+    # same day, other states
+    "INSERT INTO agenda VALUES (4,'2026-11-30','10:00','M1','1',10,'5001','CONTROL','Cumplida')",
+    "INSERT INTO agenda VALUES (5,'2026-11-30','10:20','M1','2',10,'5001','CONTROL','Cumplida')",
+    "INSERT INTO agenda VALUES (6,'2026-11-30','11:00','M1','3',10,'5001','CONTROL','Asignada')",
+    # attended another day
+    "INSERT INTO agenda VALUES (7,'2026-11-29','08:00','M1','1',10,'5001','CONTROL','Atendido')",
+]
+
+
+@pytest.fixture
+def engine():
+    eng = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    with eng.begin() as conn:
+        for sql in _DDL + _DATOS:
+            conn.execute(text(sql))
+    return eng
