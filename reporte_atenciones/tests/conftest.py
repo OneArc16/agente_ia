@@ -19,6 +19,7 @@ _DDL = [
     "CREATE TABLE sedes (IdSede INT PRIMARY KEY, Sede VARCHAR(50))",
     "CREATE TABLE contratos (idContrato INT PRIMARY KEY, Cod_entidad VARCHAR(30))",
     "CREATE TABLE tventidades (Codigo VARCHAR(6) PRIMARY KEY, NombreEntidad VARCHAR(255))",
+    "CREATE TABLE tipoconsultas (CUPS VARCHAR(10), Tipo_Consulta VARCHAR(100))",
 ]
 
 _DATOS = [
@@ -28,16 +29,18 @@ _DATOS = [
     "INSERT INTO sedes VALUES (10,'SEDE CENTRO'),(20,'SEDE NORTE')",
     "INSERT INTO contratos VALUES (5001,'EPS01'),(5002,'EPS02')",
     "INSERT INTO tventidades VALUES ('EPS01','NUEVA EPS'),('EPS02','SANITAS')",
+    # 890201 is duplicated on purpose (production has duplicated CUPS rows)
+    "INSERT INTO tipoconsultas VALUES ('890201','CONSULTA MEDICINA GENERAL'),('890201','CONSULTA MEDICINA GENERAL'),('890203','CONSULTA ODONTOLOGICA')",
     # attended today (3), one with unknown doctor/contract
-    "INSERT INTO agenda VALUES (1,'2026-11-30','08:00','M1','1',10,'5001','CONSULTA EXTERNA','Atendido')",
-    "INSERT INTO agenda VALUES (2,'2026-11-30','07:20','M2','2',20,'5002','CONTROL','Atendido')",
-    "INSERT INTO agenda VALUES (3,'2026-11-30','09:40','MX','3',10,'9999','CONSULTA EXTERNA','Atendido')",
+    "INSERT INTO agenda VALUES (1,'2026-11-30','08:00','M1','1',10,'5001','890201','Atendido')",
+    "INSERT INTO agenda VALUES (2,'2026-11-30','07:20','M2','2',20,'5002','890203','Atendido')",
+    "INSERT INTO agenda VALUES (3,'2026-11-30','09:40','MX','3',10,'9999','999999','Atendido')",
     # same day, other states
-    "INSERT INTO agenda VALUES (4,'2026-11-30','10:00','M1','1',10,'5001','CONTROL','Cumplida')",
-    "INSERT INTO agenda VALUES (5,'2026-11-30','10:20','M1','2',10,'5001','CONTROL','Cumplida')",
-    "INSERT INTO agenda VALUES (6,'2026-11-30','11:00','M1','3',10,'5001','CONTROL','Asignada')",
+    "INSERT INTO agenda VALUES (4,'2026-11-30','10:00','M1','1',10,'5001','890201','Cumplida')",
+    "INSERT INTO agenda VALUES (5,'2026-11-30','10:20','M1','2',10,'5001','890201','Cumplida')",
+    "INSERT INTO agenda VALUES (6,'2026-11-30','11:00','M1','3',10,'5001','890201','Asignada')",
     # attended another day
-    "INSERT INTO agenda VALUES (7,'2026-11-29','08:00','M1','1',10,'5001','CONTROL','Atendido')",
+    "INSERT INTO agenda VALUES (7,'2026-11-29','08:00','M1','1',10,'5001','890201','Atendido')",
 ]
 
 

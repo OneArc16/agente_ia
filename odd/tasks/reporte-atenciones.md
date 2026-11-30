@@ -9,7 +9,7 @@ Branch: `feat/reporte-atenciones` · Delivery: ask-on-risk · Test runner: `pyte
 - **S2** — Filter: "un agente que filtre las atenciones realizadas en el dia". Completed attention = `agenda.Estado = 'Atendido'` with `fecha_cita` = the report date (America/Bogota). User: "Atendido es como su nombre lo dice que se atendio, y Cumplida es que se activo su cita". `Cumplida` is NOT counted as attended; shown separately as "activated, not closed" (assumption, proposed to the user).
 - **S3** — Schedule: "que nvie diario a las 5:30pm". Daily at 17:30 America/Bogota. One email per report date (idempotent across restarts).
 - **S4** — Recipients: "un correo a los correos que yo te de". Configurable list `REPORTE_DESTINATARIOS` (pending: user will provide the addresses).
-- **S5** — Content: "las dos cosas" = totals in the email body + detailed list as Excel attachment. Body: total attended, breakdown by doctor, site, entity and appointment type, plus count of `Cumplida` (activated, not closed). Excel: one row per attention: hour, document type, document, patient name, doctor, site, entity, appointment type (`Programa` dropped: always NULL in production, see L8). No clinical data (Ley 1581).
+- **S5** — Content: "las dos cosas" = totals in the email body + detailed list as Excel attachment. Body: total attended, breakdown by doctor, site, entity and appointment type, plus count of `Cumplida` (activated, not closed). Excel: one row per attention: hour, document type, document, patient name, doctor, site, entity, appointment type name — `agenda.TipoCita` is a CUPS code, shown as its name from `tipoconsultas` (L13) (`Programa` dropped: always NULL in production, see L8). No clinical data (Ley 1581).
 - **S6** — Sending: "pásalo a Brevo" (supersedes Microsoft Graph, see L11). Brevo transactional email API (`POST https://api.brevo.com/v3/smtp/email`, header `api-key`), HTML body + base64 `.xlsx` attachment, from a sender verified in Brevo. Excel goes through a third party (Brevo): must be covered as data processor (Ley 1581).
 - **S7** — Safety (carried from prior work): `DRY_RUN=true` by default (build report, do not send); secrets only from env; logs never contain secrets, full documents, phones or full patient names.
 
@@ -23,6 +23,7 @@ Branch: `feat/reporte-atenciones` · Delivery: ask-on-risk · Test runner: `pyte
 | T4 | S6, S7 | inline | superseded by T7 | e0ace05 |
 | T5 | S3, S4 | inline | done | 1a08838 |
 | T6 | S6 | inline | done | 2d20791, ec66e55 |
+| T8 | S5 | inline | pending | |
 | T7 | S6, S7 | inline | done | 0f59f74 |
 
 - T1: scaffold `reporte_atenciones/` (pyproject, config, read-only MySQL engine, masked logging).
@@ -49,3 +50,4 @@ Route evidence: no Writer trigger (units depend on each other; single session) �
 - **L10** (evidence, T6): Graph app-only scoped with Exchange RBAC for Applications; Entra Mail.Send must NOT be granted (additive tenant-wide). README documents admin setup. Pending from user: recipients, sender mailbox, deploy host, Graph app registration.
 - **L11** (2026-11-30, user): "pásalo a Brevo" — after being told Graph vs Brevo tradeoffs. S6 rewritten; T6 reopened; T7 added. Brevo docs: 201 {messageId}; sender must be verified; xlsx allowed.
 - **L12** (evidence, T7): Brevo client in place, 61 tests pass; dry run against production 2026-11-30 16:04: atendidas=82, activadas_sin_cerrar=7, attachment 11,681 bytes.
+- **L13** (2026-11-30, user): "si, llegó bien, ahora modificar que por tipo de cita me traiga su nombre y no el cups". Test email via Brevo delivered (201). Evidence: `tipoconsultas` (CUPS -> Tipo_Consulta) matches 2225/2225 attended in 30 days; it has 1 duplicated CUPS -> aggregate to one name per code; fallback to the raw code if missing. T8 added.

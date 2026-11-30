@@ -6,6 +6,7 @@ Joins (verified against production with aggregate counts, 100% match):
     agenda.IdSede    -> sedes.IdSede
     agenda.Entidad   -> contratos.idContrato -> contratos.Cod_entidad
                      -> tventidades.Codigo (NombreEntidad)
+    agenda.TipoCita  (CUPS code) -> tipoconsultas.CUPS (Tipo_Consulta, the clinic's name)
     (entidades_adm does not match: its codes carry regime suffixes, e.g. 'EPS037 SUBSIDIADO')
 
 Only non-clinical columns are selected (Ley 1581): no diagnosis, reason for
@@ -29,13 +30,16 @@ _SQL_ATENCIONES = text(
            e.Nombre_empleado           AS medico,
            s.Sede                      AS sede,
            te.NombreEntidad            AS entidad,
-           a.TipoCita                  AS tipo_cita
+           COALESCE(tc.nombre, a.TipoCita) AS tipo_cita
     FROM agenda a
     LEFT JOIN usuarios u       ON u.IdUsuario = a.idusuario
     LEFT JOIN empleados e      ON e.`Código_empleado` = a.idmedico
     LEFT JOIN sedes s          ON s.IdSede = a.IdSede
     LEFT JOIN contratos c      ON c.idContrato = a.Entidad
     LEFT JOIN tventidades te   ON te.Codigo = c.Cod_entidad
+    -- tipoconsultas has duplicated CUPS codes: one name per code so rows are never multiplied
+    LEFT JOIN (SELECT CUPS, MAX(Tipo_Consulta) AS nombre FROM tipoconsultas GROUP BY CUPS) tc
+                               ON tc.CUPS = a.TipoCita
     WHERE a.fecha_cita = :fecha AND a.Estado = :estado
     ORDER BY a.idhora, e.Nombre_empleado
     """
