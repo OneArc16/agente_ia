@@ -23,11 +23,10 @@ class Settings(BaseSettings):
     reporte_destinatarios: str = ""  # comma-separated emails
     registro_path: str = "data/registro.sqlite3"  # local send log (avoids duplicate emails)
 
-    # Microsoft Graph (app-only). Required when DRY_RUN=false.
-    ms_tenant_id: str | None = None
-    ms_client_id: str | None = None
-    ms_client_secret: SecretStr | None = None
-    ms_remitente: str | None = None  # mailbox the app sends from, e.g. reportes@clinic.com
+    # Brevo transactional email. Required when DRY_RUN=false.
+    brevo_api_key: SecretStr | None = None
+    reporte_remitente_email: str | None = None  # must be a sender verified in Brevo
+    reporte_remitente_nombre: str = Field(default="Reporte de atenciones", max_length=70)
 
     dry_run: bool = True
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

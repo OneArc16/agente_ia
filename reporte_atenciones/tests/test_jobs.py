@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 
 from app.atenciones import RepositorioAtenciones
 from app.config import Settings
-from app.correo import CorreoError, ResultadoCorreo
+from app.correo import ResultadoCorreo
 from app.jobs import Ejecutor, crear_scheduler, secretos
 from app.registro import FAILED, PENDING, SENT, RegistroEnvios
 from tests.conftest import DIA
@@ -123,7 +123,7 @@ def test_failed_send_is_recorded_alerted_and_retryable(engine, caplog):
 
 def test_exceptions_are_recorded_as_failed(engine, caplog):
     registro = RegistroEnvios(":memory:")
-    correo = FakeCorreo(excepcion=CorreoError("token request failed: invalid_client"))
+    correo = FakeCorreo(excepcion=RuntimeError("unexpected"))
     with caplog.at_level(logging.ERROR):
         resultado = _ejecutor(engine, correo, registro).ejecutar(DIA)
     assert resultado.estado == "failed" and registro.estado(DIA) == FAILED
@@ -178,10 +178,10 @@ def test_logs_have_no_patient_data(engine, caplog):
 def test_secrets_include_db_password_and_client_secret():
     s = _settings(
         atenciones_database_url="mysql://user:pa%40ss@10.0.0.1:3306/db",
-        ms_client_secret="cs-123456",
+        brevo_api_key="xkeysib-123456",
     )
     valores = secretos(s)
-    assert "pa@ss" in valores and "cs-123456" in valores
+    assert "pa@ss" in valores and "xkeysib-123456" in valores
 
 
 @pytest.mark.parametrize("estado", [SENT, FAILED])

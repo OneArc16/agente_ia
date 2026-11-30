@@ -25,7 +25,7 @@ from sqlalchemy.engine import make_url
 
 from app.atenciones import RepositorioAtenciones
 from app.config import Settings, get_settings
-from app.correo import ClienteGraph
+from app.correo import ClienteBrevo
 from app.db import make_engine_solo_lectura, normalizar_url
 from app.logging_utils import configurar_logging
 from app.registro import FAILED, SENT, RegistroEnvios
@@ -49,7 +49,7 @@ class Ejecutor:
         self,
         settings: Settings,
         repositorio: RepositorioAtenciones,
-        correo: ClienteGraph,
+        correo: ClienteBrevo,
         registro: RegistroEnvios | None,
         reloj: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -120,7 +120,7 @@ class Ejecutor:
 
 
 def secretos(settings: Settings) -> list[str]:
-    valores = [settings.ms_client_secret.get_secret_value()] if settings.ms_client_secret else []
+    valores = [settings.brevo_api_key.get_secret_value()] if settings.brevo_api_key else []
     url = settings.atenciones_database_url.get_secret_value()
     try:
         password = make_url(normalizar_url(url)).password
@@ -134,7 +134,7 @@ def construir_ejecutor(settings: Settings) -> Ejecutor:
     return Ejecutor(
         settings,
         RepositorioAtenciones(engine),
-        ClienteGraph(settings),
+        ClienteBrevo(settings),
         None if settings.dry_run else RegistroEnvios(settings.registro_path),
     )
 
