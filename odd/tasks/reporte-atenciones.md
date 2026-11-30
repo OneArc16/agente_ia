@@ -1,0 +1,44 @@
+# Reporte diario de atenciones
+
+Objective: daily 5:30 p.m. (America/Bogota) email with the day's completed attentions (summary in body + Excel attachment) from the clinic's MySQL (DNA Plus).
+Branch: `feat/reporte-atenciones` · Delivery: ask-on-risk · Test runner: `pytest` (project `reporte_atenciones/`).
+
+## Specs
+
+- **S1** — Source: "las atenciones salen de una BD que te dare en el .env". MySQL ("el motor es MySQL"), variable `ATENCIONES_DATABASE_URL`. Access is read-only from the code (the provided user has write privileges; every session is opened `READ ONLY`). Never selects clinical columns.
+- **S2** — Filter: "un agente que filtre las atenciones realizadas en el dia". Completed attention = `agenda.Estado = 'Atendido'` with `fecha_cita` = the report date (America/Bogota). User: "Atendido es como su nombre lo dice que se atendio, y Cumplida es que se activo su cita". `Cumplida` is NOT counted as attended; shown separately as "activated, not closed" (assumption, proposed to the user).
+- **S3** — Schedule: "que nvie diario a las 5:30pm". Daily at 17:30 America/Bogota. One email per report date (idempotent across restarts).
+- **S4** — Recipients: "un correo a los correos que yo te de". Configurable list `REPORTE_DESTINATARIOS` (pending: user will provide the addresses).
+- **S5** — Content: "las dos cosas" = totals in the email body + detailed list as Excel attachment. Body: total attended, breakdown by doctor, site, entity and appointment type, plus count of `Cumplida` (activated, not closed). Excel: one row per attention: hour, document, patient name, doctor, site, entity, appointment type, program. No clinical data (Ley 1581).
+- **S6** — Sending: "Nustros correos son Outlook" / "si, es Microsoft 365 y tenemos nuestro dominio". Microsoft Graph `sendMail` with app-only (client credentials) auth from one mailbox, restricted with Exchange RBAC for Applications. SMTP basic auth is not used (Microsoft disables it by default end of December 2026).
+- **S7** — Safety (carried from prior work): `DRY_RUN=true` by default (build report, do not send); secrets only from env; logs never contain secrets, full documents, phones or full patient names.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|---|---|---|---|---|
+| T1 | S1, S7 | inline | pending | |
+| T2 | S1, S2 | inline | pending | |
+| T3 | S5 | inline | pending | |
+| T4 | S6, S7 | inline | pending | |
+| T5 | S3, S4 | inline | pending | |
+| T6 | S6 | inline | pending | |
+
+- T1: scaffold `reporte_atenciones/` (pyproject, config, read-only MySQL engine, masked logging).
+- T2: attentions repository: schema join discovery + query for a date (attended rows + Cumplida count).
+- T3: report builder: body summary (HTML + text) and Excel attachment.
+- T4: Microsoft Graph mail client (token + sendMail with attachment, retries, DRY_RUN).
+- T5: scheduler 17:30 Bogota + `--once` / `--fecha`, idempotent send log, recipients config.
+- T6: README with Microsoft 365 admin setup (app registration + RBAC scope) and deployment.
+
+Route evidence: no Writer trigger (units depend on each other; single session) — all inline.
+
+## Log
+
+- **L1** (2026-11-30, user): "Ya no haremos los recordatorios porque ya lo solucionaron en su apartado original, ahora haremos esto, un agente que filtre las atenciones realizadas en el dia, que nvie diario a las 5:30pm un correo a los correos que yo te de. Entediste?"
+- **L2** (user): "las atenciones salen de una BD que te dare en el .env" · "el motor es MySQL".
+- **L3** (user): content = "las dos cosas" (totals + listing).
+- **L4** (user): "Atendido es como su nombre lo dice que se atendio, y Cumplida es que se activo su cita".
+- **L5** (user): "Nustros correos son Outlook" · "si, es Microsoft 365 y tenemos nuestro dominio".
+- **L6** (evidence): DB `dnaplus_web_magdalena`, MySQL 8.0.42, 824 tables. `agenda` last 30 days: Atendido 2147, Asignada 704, Sin asignar 693, Cumplida 68; column `Cumplida` always NULL. Lookup tables: `usuarios`, `sedes`, `entidades_adm`. DB user has write privileges → code enforces READ ONLY sessions.
+- **L7** (decision): new project folder `reporte_atenciones/`; recordatorios paused (kept intact). Local SQLite file for the send log (single table, no extra infra).
