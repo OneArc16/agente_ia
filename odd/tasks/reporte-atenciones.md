@@ -10,7 +10,7 @@ Branch: `feat/reporte-atenciones` · Delivery: ask-on-risk · Test runner: `pyte
 - **S3** — Schedule: "que nvie diario a las 5:30pm". Daily at 17:30 America/Bogota. One email per report date (idempotent across restarts).
 - **S4** — Recipients: "un correo a los correos que yo te de". Configurable list `REPORTE_DESTINATARIOS` (pending: user will provide the addresses).
 - **S5** — Content: "las dos cosas" = totals in the email body + detailed list as Excel attachment. Body: total attended, breakdown by doctor, site, entity and appointment type, plus count of `Cumplida` (activated, not closed). Excel: one row per attention: hour, document type, document, patient name, doctor, site, entity, appointment type (`Programa` dropped: always NULL in production, see L8). No clinical data (Ley 1581).
-- **S6** — Sending: "Nustros correos son Outlook" / "si, es Microsoft 365 y tenemos nuestro dominio". Microsoft Graph `sendMail` with app-only (client credentials) auth from one mailbox, restricted with Exchange RBAC for Applications. SMTP basic auth is not used (Microsoft disables it by default end of December 2026).
+- **S6** — Sending: "pásalo a Brevo" (supersedes Microsoft Graph, see L11). Brevo transactional email API (`POST https://api.brevo.com/v3/smtp/email`, header `api-key`), HTML body + base64 `.xlsx` attachment, from a sender verified in Brevo. Excel goes through a third party (Brevo): must be covered as data processor (Ley 1581).
 - **S7** — Safety (carried from prior work): `DRY_RUN=true` by default (build report, do not send); secrets only from env; logs never contain secrets, full documents, phones or full patient names.
 
 ## Tasks
@@ -20,15 +20,17 @@ Branch: `feat/reporte-atenciones` · Delivery: ask-on-risk · Test runner: `pyte
 | T1 | S1, S7 | inline | done | 4be8647 |
 | T2 | S1, S2 | inline | done | 7533bfa |
 | T3 | S5 | inline | done | ce3a301 |
-| T4 | S6, S7 | inline | done | e0ace05 |
+| T4 | S6, S7 | inline | superseded by T7 | e0ace05 |
 | T5 | S3, S4 | inline | done | 1a08838 |
-| T6 | S6 | inline | done | 2d20791 |
+| T6 | S6 | inline | done | 2d20791, ec66e55 |
+| T7 | S6, S7 | inline | done | 0f59f74 |
 
 - T1: scaffold `reporte_atenciones/` (pyproject, config, read-only MySQL engine, masked logging).
 - T2: attentions repository: schema join discovery + query for a date (attended rows + Cumplida count).
 - T3: report builder: body summary (HTML + text) and Excel attachment.
 - T4: Microsoft Graph mail client (token + sendMail with attachment, retries, DRY_RUN).
 - T5: scheduler 17:30 Bogota + `--once` / `--fecha`, idempotent send log, recipients config.
+- T7: replace Graph client with Brevo email client (settings, client, tests, job wiring).
 - T6: README with Microsoft 365 admin setup (app registration + RBAC scope) and deployment.
 
 Route evidence: no Writer trigger (units depend on each other; single session) — all inline.
@@ -45,3 +47,5 @@ Route evidence: no Writer trigger (units depend on each other; single session) �
 - **L8** (evidence, T2): joins verified on production with aggregate counts (620/620 last 7 days): usuarios.IdUsuario, empleados.`Código_empleado`, sedes.IdSede, contratos.idContrato -> tventidades.Codigo (entidades_adm does not match: codes carry regime suffixes). `agenda.Programa` always NULL -> dropped. Session read-only verified (`@@transaction_read_only = 1`). 2026-11-27: 117 attended, 6 activated-not-closed, 0 missing fields, 3.4 s.
 - **L9** (evidence, T5): dry run against production: 2026-11-27 atendidas=117 activadas_sin_cerrar=6 attachment 13,784 bytes; 2026-11-30 (08:09) atendidas=11. 63 tests pass.
 - **L10** (evidence, T6): Graph app-only scoped with Exchange RBAC for Applications; Entra Mail.Send must NOT be granted (additive tenant-wide). README documents admin setup. Pending from user: recipients, sender mailbox, deploy host, Graph app registration.
+- **L11** (2026-11-30, user): "pásalo a Brevo" — after being told Graph vs Brevo tradeoffs. S6 rewritten; T6 reopened; T7 added. Brevo docs: 201 {messageId}; sender must be verified; xlsx allowed.
+- **L12** (evidence, T7): Brevo client in place, 61 tests pass; dry run against production 2026-11-30 16:04: atendidas=82, activadas_sin_cerrar=7, attachment 11,681 bytes.
