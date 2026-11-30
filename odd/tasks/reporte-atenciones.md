@@ -23,7 +23,7 @@ Branch: `feat/reporte-atenciones` · Delivery: ask-on-risk · Test runner: `pyte
 | T4 | S6, S7 | inline | superseded by T7 | e0ace05 |
 | T5 | S3, S4 | inline | done | 1a08838 |
 | T6 | S6 | inline | done | 2d20791, ec66e55 |
-| T8 | S5 | inline | pending | |
+| T8 | S5 | inline | done | c5cd7cf |
 | T7 | S6, S7 | inline | done | 0f59f74 |
 
 - T1: scaffold `reporte_atenciones/` (pyproject, config, read-only MySQL engine, masked logging).
@@ -51,3 +51,4 @@ Route evidence: no Writer trigger (units depend on each other; single session) �
 - **L11** (2026-11-30, user): "pásalo a Brevo" — after being told Graph vs Brevo tradeoffs. S6 rewritten; T6 reopened; T7 added. Brevo docs: 201 {messageId}; sender must be verified; xlsx allowed.
 - **L12** (evidence, T7): Brevo client in place, 61 tests pass; dry run against production 2026-11-30 16:04: atendidas=82, activadas_sin_cerrar=7, attachment 11,681 bytes.
 - **L13** (2026-11-30, user): "si, llegó bien, ahora modificar que por tipo de cita me traiga su nombre y no el cups". Test email via Brevo delivered (201). Evidence: `tipoconsultas` (CUPS -> Tipo_Consulta) matches 2225/2225 attended in 30 days; it has 1 duplicated CUPS -> aggregate to one name per code; fallback to the raw code if missing. T8 added.
+- **L14** (evidence, T8): production 2026-11-27 rows=117 (=expected), 2026-11-30 rows=84 (=expected); no unnamed codes. 62 tests pass.
