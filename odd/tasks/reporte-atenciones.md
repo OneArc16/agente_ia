@@ -9,7 +9,7 @@ Branch: `feat/reporte-atenciones` · Delivery: ask-on-risk · Test runner: `pyte
 - **S2** — Filter: "un agente que filtre las atenciones realizadas en el dia". Completed attention = `agenda.Estado = 'Atendido'` with `fecha_cita` = the report date (America/Bogota). User: "Atendido es como su nombre lo dice que se atendio, y Cumplida es que se activo su cita". `Cumplida` is NOT counted as attended; shown separately as "activated, not closed" (assumption, proposed to the user).
 - **S3** — Schedule: "que nvie diario a las 5:30pm". Daily at 17:30 America/Bogota. One email per report date (idempotent across restarts).
 - **S4** — Recipients: "un correo a los correos que yo te de". Configurable list `REPORTE_DESTINATARIOS` (pending: user will provide the addresses).
-- **S5** — Content: "las dos cosas" = totals in the email body + detailed list as Excel attachment. Body: total attended, breakdown by doctor, site, entity and appointment type, plus count of `Cumplida` (activated, not closed). Excel: one row per attention: hour, document type, document, patient name, doctor, site, entity, appointment type name — `agenda.TipoCita` is a CUPS code, shown as its name from `tipoconsultas` (L13) (`Programa` dropped: always NULL in production, see L8). No clinical data (Ley 1581).
+- **S5** — Content: "las dos cosas" = totals in the email body + detailed list as Excel attachment. Body: per doctor and per entity: atendidos (`Atendido`), inasistentes (`Asignada`), no se atendieron (`Cumplida`), cupos libres (`Sin asignar`) (L15-L16); by site and appointment type: attended counts. Entity = contract entity, else patient EPS (`usuarios.Codigo_eps` -> `tventidades`); free slots have no entity -> row "Sin entidad (cupos libres)". Excel: one row per attention: hour, document type, document, patient name, doctor, site, entity, appointment type name — `agenda.TipoCita` is a CUPS code, shown as its name from `tipoconsultas` (L13) (`Programa` dropped: always NULL in production, see L8). No clinical data (Ley 1581).
 - **S6** — Sending: "pásalo a Brevo" (supersedes Microsoft Graph, see L11). Brevo transactional email API (`POST https://api.brevo.com/v3/smtp/email`, header `api-key`), HTML body + base64 `.xlsx` attachment, from a sender verified in Brevo. Excel goes through a third party (Brevo): must be covered as data processor (Ley 1581).
 - **S7** — Safety (carried from prior work): `DRY_RUN=true` by default (build report, do not send); secrets only from env; logs never contain secrets, full documents, phones or full patient names.
 
@@ -24,6 +24,7 @@ Branch: `feat/reporte-atenciones` · Delivery: ask-on-risk · Test runner: `pyte
 | T5 | S3, S4 | inline | done | 1a08838 |
 | T6 | S6 | inline | done | 2d20791, ec66e55 |
 | T8 | S5 | inline | done | c5cd7cf |
+| T9 | S5 | inline | done | fd8c555 |
 | T7 | S6, S7 | inline | done | 0f59f74 |
 
 - T1: scaffold `reporte_atenciones/` (pyproject, config, read-only MySQL engine, masked logging).
@@ -52,3 +53,6 @@ Route evidence: no Writer trigger (units depend on each other; single session) �
 - **L12** (evidence, T7): Brevo client in place, 61 tests pass; dry run against production 2026-11-30 16:04: atendidas=82, activadas_sin_cerrar=7, attachment 11,681 bytes.
 - **L13** (2026-11-30, user): "si, llegó bien, ahora modificar que por tipo de cita me traiga su nombre y no el cups". Test email via Brevo delivered (201). Evidence: `tipoconsultas` (CUPS -> Tipo_Consulta) matches 2225/2225 attended in 30 days; it has 1 duplicated CUPS -> aggregate to one name per code; fallback to the raw code if missing. T8 added.
 - **L14** (evidence, T8): production 2026-11-27 rows=117 (=expected), 2026-11-30 rows=84 (=expected); no unnamed codes. 62 tests pass.
+- **L15** (2026-11-30, user): "En el cuerpo del correo coloca que por cada medico muestre cuantos atendidos tuvo, cuantos innasistentes (eso son los que tienen el estado de Asiganada), cuantos no se atendieron, y cuantos cupos libres (del estado sin asignar), tambien en el cuadro por entidad dame ese mismo detalle."
+- **L16** (user): "si, Cumplida son los que no se atendieron". Evidence: states last year Atendido 25320, Asignada 8242, Sin asignar 7224, Cumplida 583, Bloqueada 49 (excluded). Asignada has agenda.Entidad in 2/645 -> patient EPS covers 645/645; patient EPS == contract entity for 2222/2225 attended. Sin asignar has no patient. Agenda hours 02:00-16:00 (all past at 17:30).
+- **L17** (evidence, T9): production 2026-11-27 totals Atendido 117 / Asignada 33 / Cumplida 6 / Sin asignar 33 == direct agenda counts; matrix sums == totals; 2026-11-30 84/20/5/69 match. 68 tests pass.
