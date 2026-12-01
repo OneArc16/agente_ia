@@ -52,7 +52,11 @@ def main(argv: list[str] | None = None) -> int:
             print(_sin_secretos(cliente.saldo(), secretos))
             return 0
         if args.accion == "estado":
-            print(_sin_secretos(cliente.estado(args.id), secretos))
+            estado = cliente.estado(args.id)
+            if "phone" in estado:
+                estado["phone"] = enmascarar(str(estado["phone"]))
+            estado.pop("sms", None)  # message text may contain the patient's name
+            print(_sin_secretos(estado, secretos))
             return 0
     except OnurixConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)

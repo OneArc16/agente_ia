@@ -136,3 +136,11 @@ def test_gsm7_strips_unsupported_accents():
 
 def test_mask():
     assert enmascarar("573001234567") == "******4567"
+
+
+@respx.mock
+def test_state_unwraps_list_response_from_live_api():
+    respx.get(f"{BASE_URL}/messages-state").mock(
+        return_value=httpx.Response(200, json=[{"state": "Enviado", "id": "x", "credits": "1"}])
+    )
+    assert _cliente().estado("x") == {"state": "Enviado", "id": "x", "credits": "1"}

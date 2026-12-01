@@ -13,7 +13,7 @@ Branch: `feat/campana-sms` (from `feat/reporte-atenciones`) · Delivery: ask-on-
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1 | inline | in progress | |
+| T1 | S1 | inline | done | 498f3a9 + next |
 | T2 | S2, S3 | inline | blocked: capitados rule + population/lookback decisions | |
 
 - T1: Onurix client (send, balance, message state), test script for ONE phone, tests.
@@ -24,3 +24,4 @@ Branch: `feat/campana-sms` (from `feat/reporte-atenciones`) · Delivery: ask-on-
 - **L1** (2026-12-01, user): campaign request (quoted in S2). Evidence: valoración integral = `consultas.Codigo_Tipo_consulta='890201' AND Finalidad_consulta='11'`, linked `consultas.No_interno -> factura.No_interno -> factura.IdUsuario` (1438/1439); agenda.Finalidad unreliable (mostly 44). Phone in `usuarios.Teléfono` (Celular empty). Active patients with mobile and no VI in 12 m: 46,738; attended in 24 m: 6,416.
 - **L2** (user): "Antes de continuar una regla, solo los sms se enviaran a los capitados de Coosalud y Fiduprevisora (FOMAG)". Evidence: no capitados table; `usuarios.Capitado` and `usuarios.Contrato` empty; `afiliados` is another EPS (ESS133). Proposal: `usuarios.Codigo_eps IN ('EPS042','FIDU24') AND Estado='ACTIVO'` (FOMAG 33,363 + Coosalud 8,791). Coosalud PyM capitated contracts ended 2025-12-31. User: "En un rato seguimos con esta regla".
 - **L3** (user): Brevo SMS replaced by Onurix (S1). Docs read: docs.onurix.com (send_sms, errors, balance, message_state, best_practices).
+- **L4** (evidence, T1): Onurix balance 10 (free tier); test SMS to the user's phone accepted, state 'Enviado', 1 credit, balance 9. Free tier prefixes 'ONURIX.COM SMS DEMO: ' (21 chars) -> keep text <=139 chars while on the free tier. Live `messages-state` returns a list (docs show an object) -> client unwraps it. Paid tier needs RUT, cámara de comercio, ID and signed contract (CRC).

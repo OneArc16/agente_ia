@@ -98,10 +98,15 @@ class ClienteOnurix:
         return _json(respuesta)
 
     def estado(self, mensaje_id: str) -> dict:
+        """Message state. The live API returns a one-item list (docs show an object)."""
         respuesta = self._http.get(
             f"{BASE_URL}/messages-state", params={**self._auth(), "id": mensaje_id}
         )
-        return _json(respuesta)
+        cuerpo = _json(respuesta)
+        crudo = cuerpo.get("raw")
+        if isinstance(crudo, list):
+            return crudo[0] if crudo and isinstance(crudo[0], dict) else {}
+        return cuerpo
 
     # ---- internals -----------------------------------------------------------
 
