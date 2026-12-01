@@ -14,7 +14,7 @@ Branch: `feat/campana-sms` (from `feat/reporte-atenciones`) · Delivery: ask-on-
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
 | T1 | S1 | inline | superseded by T3 | 498f3a9, 1535991 |
-| T3 | S1 | inline | done (pending live test) | next |
+| T3 | S1 | inline | done | 14bd943 |
 | T2 | S2, S3 | inline | blocked: capitados rule + population/lookback decisions | |
 
 - T1: Onurix client (send, balance, message state), test script for ONE phone, tests.
@@ -27,3 +27,4 @@ Branch: `feat/campana-sms` (from `feat/reporte-atenciones`) · Delivery: ask-on-
 - **L3** (user): Brevo SMS replaced by Onurix (S1). Docs read: docs.onurix.com (send_sms, errors, balance, message_state, best_practices).
 - **L4** (evidence, T1): Onurix balance 10 (free tier); test SMS to the user's phone accepted, state 'Enviado', 1 credit, balance 9. Free tier prefixes 'ONURIX.COM SMS DEMO: ' (21 chars) -> keep text <=139 chars while on the free tier. Live `messages-state` returns a list (docs show an object) -> client unwraps it. Paid tier needs RUT, cámara de comercio, ID and signed contract (CRC).
 - **L5** (2026-12-01, user): "Quitemos Onuryx, volvemos a brevo pero ya con creditos comprados". Also asked about PAIWEB vaccination follow-up (separate process, no public API; recommended downloaded report or EPS lists; awaiting answer).
+- **L6** (evidence, T3): Brevo SMS test to the user phone accepted (messageId returned), sender IPSSISM; /send response does not include credits (usedCredits/remainingCredits absent).
