@@ -93,7 +93,7 @@ def test_missing_settings_fail_outside_dry_run(campo):
         ClienteSmsBrevo(_settings(**{campo: None}))
 
 
-@pytest.mark.parametrize("sender", ["IPS SISM", "IPSSISMCLINICA", "IPS-SISM"])
+@pytest.mark.parametrize("sender", ["IPSSISMCLINICA", "IPS-SISM", " IPS", "IPS  SISM"])
 def test_invalid_sender_is_rejected(sender):
     with pytest.raises(ValidationError):
         _settings(brevo_sms_sender=sender)
@@ -121,3 +121,7 @@ def test_gsm7_strips_unsupported_accents():
 
 def test_mask():
     assert enmascarar("573001234567") == "******4567"
+
+
+def test_sender_approved_with_space_is_accepted():
+    assert _settings(brevo_sms_sender="IPS SISM").brevo_sms_sender == "IPS SISM"

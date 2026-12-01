@@ -12,7 +12,9 @@ class Settings(BaseSettings):
 
     # Brevo transactional SMS: a key with only the "SMS transaccionales" permission.
     brevo_sms_api_key: SecretStr | None = None
-    brevo_sms_sender: str | None = Field(default=None, max_length=11, pattern=r"^[A-Za-z0-9]+$")
+    brevo_sms_sender: str | None = Field(
+        default=None, max_length=11, pattern=r"^[A-Za-z0-9]+( [A-Za-z0-9]+)*$"
+    )  # exactly as approved in Brevo, e.g. "IPS SISM"
 
     atenciones_database_url: SecretStr | None = None
 
