@@ -29,8 +29,8 @@ def es_gsm7(texto: str) -> bool:
     return all(ch in _GSM7 for ch in texto)
 
 
-def movil_onurix(telefono: str | None) -> str | None:
-    """Colombian mobile in Onurix format (57 + 10 digits, no '+'), or None if not a mobile."""
+def movil_co(telefono: str | None) -> str | None:
+    """Colombian mobile as 57 + 10 digits (no "+"), or None if not a mobile."""
     digitos = re.sub(r"\D", "", telefono or "")
     if digitos.startswith("57") and len(digitos) == 12:
         digitos = digitos[2:]

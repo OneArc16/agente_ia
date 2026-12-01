@@ -3,15 +3,16 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    onurix_client: str | None = None  # account Id
-    onurix_key: SecretStr | None = None
+    # Brevo transactional SMS: a key with only the "SMS transaccionales" permission.
+    brevo_sms_api_key: SecretStr | None = None
+    brevo_sms_sender: str | None = Field(default=None, max_length=11, pattern=r"^[A-Za-z0-9]+$")
 
     atenciones_database_url: SecretStr | None = None
 

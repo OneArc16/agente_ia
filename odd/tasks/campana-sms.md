@@ -5,7 +5,7 @@ Branch: `feat/campana-sms` (from `feat/reporte-atenciones`) · Delivery: ask-on-
 
 ## Specs
 
-- **S1** — Provider: "Para el SMS hicimos un cambio de proveedor, usaremos Onurix lee la documentacion y hagamos la prueba y la configuracion con la API". Onurix API v1 (`POST https://www.onurix.com/api/v1/sms/send`, form data `client`, `key`, `phone`, `sms`). Credentials only from env. DRY_RUN default true.
+- **S1** — Provider: "Quitemos Onuryx, volvemos a brevo pero ya con creditos comprados" (supersedes Onurix, L5). Brevo transactional SMS (`POST https://api.brevo.com/v3/transactionalSMS/send`, header `api-key`, JSON `sender`, `recipient`, `content`, `type`). Credentials only from env (own SMS-only key). DRY_RUN default true.
 - **S2** — Campaign (pending design, L1): "vamos hacer un mensaje de invitacion a agendar su cita de Valoracion Integral de Promocion y Mantenimiento, pero envialo solamente como Valoracion Intregal de su Salud, hazlo de acuerdo a su curso de vida ... calculo del curso de vida por su fecha de nacimiento ... verifica en la tabla si se atendio con la consulta de 890201 (Medicina General) con finalidad de valoracion integral. SI no se ha atendido se le envia el sms". Message ≤160 characters; user example: "Hola Daniel, en IPS SISM te invita a que agendes tu cita para tu chequeo general en salud de tu curso de vida, agendate aqui CRA 19 #26B-53 Los naranjos".
 - **S3** — Population rule (pending confirmation, L2): "solo los sms se enviaran a los capitados de Coosalud y Fiduprevisora (FOMAG)".
 
@@ -13,7 +13,8 @@ Branch: `feat/campana-sms` (from `feat/reporte-atenciones`) · Delivery: ask-on-
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1 | inline | done | 498f3a9 + next |
+| T1 | S1 | inline | superseded by T3 | 498f3a9, 1535991 |
+| T3 | S1 | inline | done (pending live test) | next |
 | T2 | S2, S3 | inline | blocked: capitados rule + population/lookback decisions | |
 
 - T1: Onurix client (send, balance, message state), test script for ONE phone, tests.
@@ -25,3 +26,4 @@ Branch: `feat/campana-sms` (from `feat/reporte-atenciones`) · Delivery: ask-on-
 - **L2** (user): "Antes de continuar una regla, solo los sms se enviaran a los capitados de Coosalud y Fiduprevisora (FOMAG)". Evidence: no capitados table; `usuarios.Capitado` and `usuarios.Contrato` empty; `afiliados` is another EPS (ESS133). Proposal: `usuarios.Codigo_eps IN ('EPS042','FIDU24') AND Estado='ACTIVO'` (FOMAG 33,363 + Coosalud 8,791). Coosalud PyM capitated contracts ended 2025-12-31. User: "En un rato seguimos con esta regla".
 - **L3** (user): Brevo SMS replaced by Onurix (S1). Docs read: docs.onurix.com (send_sms, errors, balance, message_state, best_practices).
 - **L4** (evidence, T1): Onurix balance 10 (free tier); test SMS to the user's phone accepted, state 'Enviado', 1 credit, balance 9. Free tier prefixes 'ONURIX.COM SMS DEMO: ' (21 chars) -> keep text <=139 chars while on the free tier. Live `messages-state` returns a list (docs show an object) -> client unwraps it. Paid tier needs RUT, cámara de comercio, ID and signed contract (CRC).
+- **L5** (2026-12-01, user): "Quitemos Onuryx, volvemos a brevo pero ya con creditos comprados". Also asked about PAIWEB vaccination follow-up (separate process, no public API; recommended downloaded report or EPS lists; awaiting answer).
