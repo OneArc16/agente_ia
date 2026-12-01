@@ -1,0 +1,26 @@
+# Campaña SMS — Valoración Integral
+
+Objective: SMS invitation (Onurix) to schedule the "Valoración Integral de su Salud" for patients without a valoración integral, adapted to their life course.
+Branch: `feat/campana-sms` (from `feat/reporte-atenciones`) · Delivery: ask-on-risk · Test runner: `pytest` (project `campana_sms/`).
+
+## Specs
+
+- **S1** — Provider: "Para el SMS hicimos un cambio de proveedor, usaremos Onurix lee la documentacion y hagamos la prueba y la configuracion con la API". Onurix API v1 (`POST https://www.onurix.com/api/v1/sms/send`, form data `client`, `key`, `phone`, `sms`). Credentials only from env. DRY_RUN default true.
+- **S2** — Campaign (pending design, L1): "vamos hacer un mensaje de invitacion a agendar su cita de Valoracion Integral de Promocion y Mantenimiento, pero envialo solamente como Valoracion Intregal de su Salud, hazlo de acuerdo a su curso de vida ... calculo del curso de vida por su fecha de nacimiento ... verifica en la tabla si se atendio con la consulta de 890201 (Medicina General) con finalidad de valoracion integral. SI no se ha atendido se le envia el sms". Message ≤160 characters; user example: "Hola Daniel, en IPS SISM te invita a que agendes tu cita para tu chequeo general en salud de tu curso de vida, agendate aqui CRA 19 #26B-53 Los naranjos".
+- **S3** — Population rule (pending confirmation, L2): "solo los sms se enviaran a los capitados de Coosalud y Fiduprevisora (FOMAG)".
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|---|---|---|---|---|
+| T1 | S1 | inline | in progress | |
+| T2 | S2, S3 | inline | blocked: capitados rule + population/lookback decisions | |
+
+- T1: Onurix client (send, balance, message state), test script for ONE phone, tests.
+- T2: candidate query (life course, valoración integral lookback, capitados), message templates, campaign runner.
+
+## Log
+
+- **L1** (2026-12-01, user): campaign request (quoted in S2). Evidence: valoración integral = `consultas.Codigo_Tipo_consulta='890201' AND Finalidad_consulta='11'`, linked `consultas.No_interno -> factura.No_interno -> factura.IdUsuario` (1438/1439); agenda.Finalidad unreliable (mostly 44). Phone in `usuarios.Teléfono` (Celular empty). Active patients with mobile and no VI in 12 m: 46,738; attended in 24 m: 6,416.
+- **L2** (user): "Antes de continuar una regla, solo los sms se enviaran a los capitados de Coosalud y Fiduprevisora (FOMAG)". Evidence: no capitados table; `usuarios.Capitado` and `usuarios.Contrato` empty; `afiliados` is another EPS (ESS133). Proposal: `usuarios.Codigo_eps IN ('EPS042','FIDU24') AND Estado='ACTIVO'` (FOMAG 33,363 + Coosalud 8,791). Coosalud PyM capitated contracts ended 2025-12-31. User: "En un rato seguimos con esta regla".
+- **L3** (user): Brevo SMS replaced by Onurix (S1). Docs read: docs.onurix.com (send_sms, errors, balance, message_state, best_practices).
