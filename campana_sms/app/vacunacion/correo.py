@@ -52,7 +52,23 @@ class Correo:
     texto: str
 
 
-def construir_correo(nombre: str, hito: Hito, fecha_hito: date) -> Correo:
+def _banner(url: str | None, alt: str) -> str:
+    """Hosted banner image (data: URIs and attachments are blocked or shown as files)."""
+    if not url:
+        return ""
+    return (
+        f'<img src="{html.escape(url, quote=True)}" alt="{html.escape(alt, quote=True)}" width="600" '
+        'style="display:block;width:100%;max-width:600px;height:auto;border:0">'
+    )
+
+
+def construir_correo(
+    nombre: str,
+    hito: Hito,
+    fecha_hito: date,
+    cabecera_url: str | None = None,
+    pie_url: str | None = None,
+) -> Correo:
     quien = nombre or "su niño o niña"
     e = html.escape
     asunto = f"{quien}: sus vacunas de los {hito.edad} - IPS SISM"
@@ -62,7 +78,16 @@ def construir_correo(nombre: str, hito: Hito, fecha_hito: date) -> Correo:
         f'<td style="padding:6px 10px;border:1px solid #d9e2ec">{e(v.protege_de)}</td></tr>'
         for v in hito.vacunas
     )
+    cabecera = _banner(
+        cabecera_url, "IPS SISM - Programa Ampliado de Inmunizaciones. Vacunar es proteger"
+    )
+    pie = _banner(
+        pie_url,
+        "IPS SISM - Cra 19 #26B-53, Los Naranjos - Programa Ampliado de Inmunizaciones (PAI)",
+    )
     cuerpo = f"""<div style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;color:#1f2933;max-width:600px">
+{cabecera}
+<div style="padding:0 8px">
 <p>Hola, familia de <b>{e(quien)}</b>:</p>
 <p>En <b>IPS SISM</b> queremos acompañar el crecimiento sano de {e(quien)}. El <b>{e(fecha_larga(fecha_hito))}</b>
 cumple <b>{e(hito.edad)}</b> y, según el esquema nacional de vacunación (PAI), le corresponden estas vacunas:</p>
@@ -79,7 +104,10 @@ Recuerde traer el <b>carnet de vacunación</b> y el <b>documento de identidad</b
 <p style="color:#52606d;font-size:13px">Si ya recibió estas vacunas, puede ignorar este mensaje y traer el
 carnet en su próxima visita para mantener su registro al día.</p>
 <p style="color:#9aa5b1;font-size:12px">IPS SISM · Programa Ampliado de Inmunizaciones (PAI). Este correo se
-envía a los afiliados de nuestra IPS para recordar el esquema de vacunación.</p></div>"""
+envía a los afiliados de nuestra IPS para recordar el esquema de vacunación.</p>
+</div>
+{pie}
+</div>"""
     texto = (
         f"Hola, familia de {quien}.\n"
         f"El {fecha_larga(fecha_hito)} cumple {hito.edad} y le corresponden estas vacunas:\n"

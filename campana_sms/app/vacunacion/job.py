@@ -125,9 +125,14 @@ def ejecutar(
                 r.ya_enviados += 1
                 continue
             r.por_hito[hito.clave] += 1
-            resultado = cliente.enviar(
-                nino.correo, construir_correo(nino.primer_nombre, hito, fecha)
+            correo = construir_correo(
+                nino.primer_nombre,
+                hito,
+                fecha,
+                settings.vacunacion_img_cabecera_url,
+                settings.vacunacion_img_pie_url,
             )
+            resultado = cliente.enviar(nino.correo, correo)
             if resultado.dry_run:
                 continue
             registro.registrar(

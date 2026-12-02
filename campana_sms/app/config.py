@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     email_remitente_nombre: str = Field(default="IPS SISM - Vacunación", max_length=70)
     dias_anticipacion: int = Field(default=7, ge=0)
     vacunacion_hora: str = Field(default="07:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    # Public https URLs of the email banners (e.g. uploaded to Brevo > Biblioteca > Imágenes)
+    vacunacion_img_cabecera_url: str | None = Field(default=None, pattern=r"^https://\S+$")
+    vacunacion_img_pie_url: str | None = Field(default=None, pattern=r"^https://\S+$")
 
     dry_run: bool = True
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 import httpx
 import pytest
 import respx
+from pydantic import ValidationError
 from sqlalchemy import text
 from tenacity import wait_none
 
@@ -259,3 +260,40 @@ def test_email_includes_vaccination_hours():
     horario = "lunes a viernes de 8:00 a. m. a 12:00 m. y de 1:00 p. m. a 4:00 p. m."
     assert f"Horario de vacunación:</b> {horario}" in c.html
     assert f"Horario de vacunación: {horario}." in c.texto
+
+
+def test_email_banners_are_hosted_images_at_top_and_bottom():
+    c = construir_correo(
+        "Tomas",
+        HITO["2m"],
+        date(2026, 12, 9),
+        "https://img.example.com/cab.png",
+        "https://img.example.com/pie.png",
+    )
+    assert c.html.index('src="https://img.example.com/cab.png"') < c.html.index("Hola, familia")
+    assert c.html.index('src="https://img.example.com/pie.png"') > c.html.index(
+        "Horario de vacunación"
+    )
+    assert 'alt="IPS SISM - Programa Ampliado de Inmunizaciones' in c.html
+
+
+def test_email_without_banner_urls_has_no_images():
+    assert "<img" not in construir_correo("Tomas", HITO["2m"], date(2026, 12, 9)).html
+
+
+@pytest.mark.parametrize(
+    "url", ["http://inseguro.com/a.png", "data:image/png;base64,AAA", "img/a.png"]
+)
+def test_banner_urls_must_be_https(url):
+    with pytest.raises(ValidationError):
+        _settings(vacunacion_img_cabecera_url=url)
+
+
+def test_job_passes_banner_urls_to_the_email(engine_ninos):
+    correo = FakeCorreo()
+    s = _settings(
+        vacunacion_img_cabecera_url="https://img.example.com/cab.png",
+        vacunacion_img_pie_url="https://img.example.com/pie.png",
+    )
+    ejecutar(s, engine_ninos, correo, RegistroVacunacion(":memory:"), reloj=lambda: A_LAS_7)
+    assert all("https://img.example.com/cab.png" in c.html for _, c in correo.enviados)
