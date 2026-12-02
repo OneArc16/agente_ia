@@ -252,3 +252,10 @@ def test_email_settings_accept_reporte_variable_names(monkeypatch):
     s = Settings(_env_file=None)
     assert s.brevo_email_api_key.get_secret_value() == "xkeysib-email"
     assert s.email_remitente == "reportes@sism.com.co"
+
+
+def test_email_includes_vaccination_hours():
+    c = construir_correo("Tomas", HITO["2m"], date(2026, 12, 9))
+    horario = "lunes a viernes de 8:00 a. m. a 12:00 m. y de 1:00 p. m. a 4:00 p. m."
+    assert f"Horario de vacunación:</b> {horario}" in c.html
+    assert f"Horario de vacunación: {horario}." in c.texto

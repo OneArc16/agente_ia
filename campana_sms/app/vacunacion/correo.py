@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 BREVO_EMAIL_URL = "https://api.brevo.com/v3/smtp/email"
 DIRECCION = "Cra 19 #26B-53, Los Naranjos"
+HORARIO = "lunes a viernes de 8:00 a. m. a 12:00 m. y de 1:00 p. m. a 4:00 p. m."
 
 _DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 _MESES = (
@@ -73,6 +74,7 @@ cumple <b>{e(hito.edad)}</b> y, según el esquema nacional de vacunación (PAI),
 enfermedades graves, hoy y en el futuro. Aplicarlas a tiempo evita complicaciones, hospitalizaciones y
 contagios a otros niños de la familia.</p>
 <p><b>Le esperamos en IPS SISM: {e(DIRECCION)}.</b><br>
+<b>Horario de vacunación:</b> {e(HORARIO)}.<br>
 Recuerde traer el <b>carnet de vacunación</b> y el <b>documento de identidad</b> del niño o niña.</p>
 <p style="color:#52606d;font-size:13px">Si ya recibió estas vacunas, puede ignorar este mensaje y traer el
 carnet en su próxima visita para mantener su registro al día.</p>
@@ -83,7 +85,9 @@ envía a los afiliados de nuestra IPS para recordar el esquema de vacunación.</
         f"El {fecha_larga(fecha_hito)} cumple {hito.edad} y le corresponden estas vacunas:\n"
         + "".join(f"- {v.nombre} ({v.dosis}): protege de {v.protege_de}.\n" for v in hito.vacunas)
         + "Las vacunas son gratuitas y protegen su salud de enfermedades graves, hoy y en el futuro.\n"
-        f"Le esperamos en IPS SISM, {DIRECCION}. Traiga el carnet de vacunación y el documento.\n"
+        f"Le esperamos en IPS SISM, {DIRECCION}.\n"
+        f"Horario de vacunación: {HORARIO}.\n"
+        "Traiga el carnet de vacunación y el documento.\n"
         "Si ya recibió estas vacunas, puede ignorar este mensaje."
     )
     return Correo(asunto, cuerpo, texto)
