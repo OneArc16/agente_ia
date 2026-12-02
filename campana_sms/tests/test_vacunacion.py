@@ -244,3 +244,11 @@ def test_brevo_email_retries_transient_and_not_permanent():
 def test_missing_email_settings_fail_outside_dry_run():
     with pytest.raises(CorreoConfigError):
         ClienteCorreoBrevo(_settings(email_remitente=None))
+
+
+def test_email_settings_accept_reporte_variable_names(monkeypatch):
+    monkeypatch.setenv("BREVO_API_KEY", "xkeysib-email")
+    monkeypatch.setenv("REPORTE_REMITENTE_EMAIL", "reportes@sism.com.co")
+    s = Settings(_env_file=None)
+    assert s.brevo_email_api_key.get_secret_value() == "xkeysib-email"
+    assert s.email_remitente == "reportes@sism.com.co"

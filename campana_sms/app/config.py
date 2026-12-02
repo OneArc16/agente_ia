@@ -3,12 +3,14 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", populate_by_name=True
+    )
 
     # Brevo transactional SMS: a key with only the "SMS transaccionales" permission.
     brevo_sms_api_key: SecretStr | None = None
@@ -28,8 +30,13 @@ class Settings(BaseSettings):
     registro_path: str = "data/registro_sms.sqlite3"
 
     # Vaccination reminder emails (Brevo transactional email key, not the SMS key)
-    brevo_email_api_key: SecretStr | None = None
-    email_remitente: str | None = None  # sender verified in Brevo, e.g. dcastano@sism.com.co
+    # Also accepts the names used by reporte_atenciones (BREVO_API_KEY, REPORTE_REMITENTE_EMAIL).
+    brevo_email_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("BREVO_EMAIL_API_KEY", "BREVO_API_KEY")
+    )
+    email_remitente: str | None = Field(  # sender verified in Brevo
+        default=None, validation_alias=AliasChoices("EMAIL_REMITENTE", "REPORTE_REMITENTE_EMAIL")
+    )
     email_remitente_nombre: str = Field(default="IPS SISM - Vacunación", max_length=70)
     dias_anticipacion: int = Field(default=7, ge=0)
     vacunacion_hora: str = Field(default="07:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
