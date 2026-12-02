@@ -99,3 +99,43 @@ def test_logging_filter_masks_tracebacks():
     filtro.filter(registro)
     salida = logging.Formatter().format(registro)
     assert "1082345678" not in salida and "client-secret-value" not in salida
+
+
+def _archivo(tmp_path, contenido: str):
+    ruta = tmp_path / "destinatarios.txt"
+    ruta.write_text(contenido, encoding="utf-8")
+    return str(ruta)
+
+
+def test_recipients_file_takes_precedence_over_env(tmp_path):
+    ruta = _archivo(
+        tmp_path,
+        "# Gerencia\nGerente@SISM.com.co\n\n# Coordinación\ncoord@sism.com.co  # jefe\n"
+        "gerente@sism.com.co\n",
+    )
+    s = _settings(reporte_destinatarios="otro@sism.com.co", reporte_destinatarios_archivo=ruta)
+    assert s.destinatarios == ["gerente@sism.com.co", "coord@sism.com.co"]
+
+
+def test_recipients_file_is_reread_on_every_access(tmp_path):
+    ruta = _archivo(tmp_path, "a@sism.com.co\n")
+    s = _settings(reporte_destinatarios_archivo=ruta)
+    assert s.destinatarios == ["a@sism.com.co"]
+    _archivo(tmp_path, "a@sism.com.co\nb@sism.com.co\n")
+    assert s.destinatarios == ["a@sism.com.co", "b@sism.com.co"]
+
+
+def test_invalid_line_in_recipients_file_raises_with_line_number(tmp_path):
+    from app.config import DestinatariosError
+
+    ruta = _archivo(tmp_path, "a@sism.com.co\nesto-no-es-correo\n")
+    with pytest.raises(DestinatariosError, match="line 2"):
+        _ = _settings(reporte_destinatarios_archivo=ruta).destinatarios
+
+
+def test_env_recipients_used_when_file_is_missing(tmp_path):
+    s = _settings(
+        reporte_destinatarios="a@sism.com.co",
+        reporte_destinatarios_archivo=str(tmp_path / "no.txt"),
+    )
+    assert s.destinatarios == ["a@sism.com.co"]

@@ -1,0 +1,6 @@
+# Daily report recipients: one email per line. Lines starting with "#" are comments.
+# Copy to destinatarios.txt (not committed). Changes apply on the next send, no restart needed.
+# Gerencia
+gerencia@sism.com.co
+# Coordinación médica
+coordinacion@sism.com.co

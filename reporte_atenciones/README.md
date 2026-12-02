@@ -45,7 +45,8 @@ Variables de entorno o `.env` (plantilla: [`.env.example`](.env.example)).
 |---|---|---|
 | `ATENCIONES_DATABASE_URL` | Siempre | `mysql+pymysql://usuario:clave@host:3306/base?charset=utf8mb4`. Caracteres especiales de la clave codificados (`@` → `%40`) |
 | `DRY_RUN` | — | `true` por defecto: arma el reporte sin enviarlo |
-| `REPORTE_DESTINATARIOS` | Si `DRY_RUN=false` | Correos separados por coma |
+| `REPORTE_DESTINATARIOS_ARCHIVO` | — | Archivo de destinatarios (`destinatarios.txt`): un correo por línea, `#` para comentarios. Se relee en cada envío; si tiene un correo inválido, el reporte no se envía y queda una alerta. Plantilla: [`destinatarios.example.txt`](destinatarios.example.txt) |
+| `REPORTE_DESTINATARIOS` | Si no hay archivo | Correos separados por coma (alternativa al archivo) |
 | `BREVO_API_KEY` | Si `DRY_RUN=false` | API key de Brevo (ver abajo) |
 | `REPORTE_REMITENTE_EMAIL` | Si `DRY_RUN=false` | Remitente **verificado en Brevo** |
 | `REPORTE_REMITENTE_NOMBRE` | — | `Reporte de atenciones` |

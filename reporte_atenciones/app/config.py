@@ -2,6 +2,7 @@
 
 import re
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
@@ -9,6 +10,24 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _EMAIL_RE = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$")
 _HORA_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class DestinatariosError(ValueError):
+    """The recipients file has invalid entries: nothing is sent rather than a partial list."""
+
+
+def leer_destinatarios(archivo: Path) -> list[str]:
+    correos: list[str] = []
+    invalidos: list[str] = []
+    for numero, linea in enumerate(archivo.read_text(encoding="utf-8-sig").splitlines(), 1):
+        texto = linea.split("#", 1)[0].strip()
+        for correo in (c.strip().lower() for c in re.split(r"[,;\s]+", texto) if c.strip()):
+            (correos if _EMAIL_RE.match(correo) else invalidos).append(
+                correo if _EMAIL_RE.match(correo) else f"line {numero}"
+            )
+    if invalidos:
+        raise DestinatariosError(f"invalid email(s) in {archivo.name}: {', '.join(invalidos)}")
+    return list(dict.fromkeys(correos))
 
 
 class Settings(BaseSettings):
@@ -20,7 +39,10 @@ class Settings(BaseSettings):
     # Report
     timezone: str = "America/Bogota"
     reporte_hora: str = "17:30"  # HH:MM, local time
-    reporte_destinatarios: str = ""  # comma-separated emails
+    reporte_destinatarios: str = ""  # comma-separated emails (used only if the file is missing)
+    # One email per line, "#" comments allowed. Re-read on every send, so edits apply
+    # without restarting the service. Takes precedence over REPORTE_DESTINATARIOS.
+    reporte_destinatarios_archivo: str = "destinatarios.txt"
     registro_path: str = "data/registro.sqlite3"  # local send log (avoids duplicate emails)
 
     # Brevo transactional email. Required when DRY_RUN=false.
@@ -50,6 +72,9 @@ class Settings(BaseSettings):
 
     @property
     def destinatarios(self) -> list[str]:
+        archivo = Path(self.reporte_destinatarios_archivo)
+        if archivo.is_file():
+            return leer_destinatarios(archivo)
         return [c for c in self.reporte_destinatarios.split(",") if c]
 
     @property

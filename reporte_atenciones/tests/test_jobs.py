@@ -191,3 +191,15 @@ def test_registry_persists_on_disk(tmp_path, estado):
     r1.reclamar(DIA, A_LAS_530, ALERTA)
     r1.marcar(DIA, estado, total=3)
     assert RegistroEnvios(ruta).estado(DIA) == estado
+
+
+def test_invalid_recipients_file_fails_the_run_and_sends_nothing(engine, tmp_path, caplog):
+    ruta = tmp_path / "destinatarios.txt"
+    ruta.write_text("a@clinica.com\nmal-correo\n", encoding="utf-8")
+    correo, registro = FakeCorreo(), RegistroEnvios(":memory:")
+    s = _settings(reporte_destinatarios_archivo=str(ruta))
+    ejecutor = Ejecutor(s, RepositorioAtenciones(engine), correo, registro, reloj=lambda: A_LAS_530)
+    with caplog.at_level(logging.ERROR):
+        resultado = ejecutor.ejecutar(DIA)
+    assert resultado.estado == "failed" and correo.enviados == []
+    assert registro.estado(DIA) == FAILED and "ALERT" in caplog.text

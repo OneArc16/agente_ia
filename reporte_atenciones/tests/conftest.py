@@ -55,3 +55,9 @@ def engine():
         for sql in _DDL + _DATOS:
             conn.execute(text(sql))
     return eng
+
+
+@pytest.fixture(autouse=True)
+def _sin_archivo_de_destinatarios(monkeypatch, tmp_path):
+    """Tests never read the real destinatarios.txt in the working directory."""
+    monkeypatch.setenv("REPORTE_DESTINATARIOS_ARCHIVO", str(tmp_path / "no-existe.txt"))
