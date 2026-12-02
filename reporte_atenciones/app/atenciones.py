@@ -120,6 +120,15 @@ class RepositorioAtenciones:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
+    def hay_atenciones(self, fecha: date) -> bool:
+        """True if at least one appointment of ``fecha`` was attended (cheap check)."""
+        with self._engine.connect() as conn:
+            fila = conn.execute(
+                text("SELECT 1 FROM agenda WHERE fecha_cita = :fecha AND Estado = :estado LIMIT 1"),
+                {"fecha": fecha, "estado": ESTADO_ATENDIDO},
+            ).first()
+        return fila is not None
+
     def datos_del_dia(self, fecha: date) -> DatosDia:
         with self._engine.connect() as conn:
             filas = conn.execute(

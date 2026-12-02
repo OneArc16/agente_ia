@@ -1,7 +1,7 @@
 """Entrypoint.
 
-    python -m app.jobs                         # scheduler: every day at REPORTE_HORA (Bogota)
-    python -m app.jobs --once                  # build and send today's report now
+    python -m app.jobs                         # scheduler: REPORTE_DIAS at REPORTE_HORA (Bogota)
+    python -m app.jobs --once                  # run the scheduled logic now (previous day)
     python -m app.jobs --fecha 2026-11-27      # a specific date (implies --once)
     python -m app.jobs --once --forzar         # resend even if already sent
     python -m app.jobs --once --guardar-excel salidas/   # also save the Excel locally
@@ -62,6 +62,9 @@ class Ejecutor:
     def hoy(self) -> date:
         return self._reloj().astimezone(ZoneInfo(self._s.timezone)).date()
 
+    def fechas_programadas(self) -> list[date]:
+        return fechas_a_reportar(self.hoy(), self._repo.hay_atenciones)
+
     def ejecutar(
         self, fecha: date, forzar: bool = False, guardar_excel: str | None = None
     ) -> Resultado:
@@ -119,6 +122,19 @@ class Ejecutor:
         return Resultado("failed", total=total, motivo=error)
 
 
+def fechas_a_reportar(hoy: date, hay_atenciones: Callable[[date], bool]) -> list[date]:
+    """Dates covered by the report sent on ``hoy`` (user rule: previous day; Monday -> Friday).
+
+    On Monday the weekend days are added only if they had attended appointments (rare).
+    """
+    if hoy.weekday() == 0:  # Monday
+        viernes = hoy - timedelta(days=3)
+        return [viernes] + [
+            d for d in (hoy - timedelta(days=2), hoy - timedelta(days=1)) if hay_atenciones(d)
+        ]
+    return [hoy - timedelta(days=1)]
+
+
 def secretos(settings: Settings) -> list[str]:
     valores = [settings.brevo_api_key.get_secret_value()] if settings.brevo_api_key else []
     url = settings.atenciones_database_url.get_secret_value()
@@ -144,28 +160,28 @@ def crear_scheduler(settings: Settings, ejecutor: Ejecutor) -> BlockingScheduler
     scheduler = BlockingScheduler(timezone=zona)
 
     def tarea(fecha: date | None = None, restantes: int = REINTENTOS) -> None:
-        fecha = fecha or ejecutor.hoy()
-        resultado = ejecutor.ejecutar(fecha)
-        if resultado.estado == "failed" and restantes > 0:
-            cuando = datetime.now(zona) + ESPERA_REINTENTO
-            logger.warning("retrying report %s at %s (%d left)", fecha, cuando, restantes)
-            scheduler.add_job(tarea, "date", run_date=cuando, args=[fecha, restantes - 1])
+        for dia in [fecha] if fecha else ejecutor.fechas_programadas():
+            resultado = ejecutor.ejecutar(dia)
+            if resultado.estado == "failed" and restantes > 0:
+                cuando = datetime.now(zona) + ESPERA_REINTENTO
+                logger.warning("retrying report %s at %s (%d left)", dia, cuando, restantes)
+                scheduler.add_job(tarea, "date", run_date=cuando, args=[dia, restantes - 1])
 
     hora, minuto = settings.hora_minuto
     scheduler.add_job(
         tarea,
-        CronTrigger(hour=hora, minute=minuto, timezone=zona),
+        CronTrigger(day_of_week=settings.reporte_dias, hour=hora, minute=minuto, timezone=zona),
         id="reporte_diario",
         max_instances=1,
         coalesce=True,
-        misfire_grace_time=2 * 3600,  # if the host was down at 17:30, still send within 2 h
+        misfire_grace_time=2 * 3600,  # if the host was down at send time, still send within 2 h
     )
     return scheduler
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Daily completed-attentions email report")
-    parser.add_argument("--once", action="store_true", help="run now for today and exit")
+    parser.add_argument("--once", action="store_true", help="run the scheduled report now and exit")
     parser.add_argument("--fecha", type=date.fromisoformat, help="report date YYYY-MM-DD")
     parser.add_argument("--forzar", action="store_true", help="send even if already sent")
     parser.add_argument("--guardar-excel", metavar="DIR", help="also save the Excel in DIR")
@@ -180,12 +196,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.once or args.fecha:
-        fecha = args.fecha or ejecutor.hoy()
-        resultado = ejecutor.ejecutar(fecha, forzar=args.forzar, guardar_excel=args.guardar_excel)
-        return 1 if resultado.estado == "failed" else 0
+        fechas = [args.fecha] if args.fecha else ejecutor.fechas_programadas()
+        resultados = [
+            ejecutor.ejecutar(f, forzar=args.forzar, guardar_excel=args.guardar_excel)
+            for f in fechas
+        ]
+        return 1 if any(r.estado == "failed" for r in resultados) else 0
 
     logger.info(
-        "scheduler starting: daily at %s %s dry_run=%s recipients=%d",
+        "scheduler starting: %s at %s %s dry_run=%s recipients=%d",
+        settings.reporte_dias,
         settings.reporte_hora,
         settings.timezone,
         settings.dry_run,

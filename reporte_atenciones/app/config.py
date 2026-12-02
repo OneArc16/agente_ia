@@ -38,7 +38,8 @@ class Settings(BaseSettings):
 
     # Report
     timezone: str = "America/Bogota"
-    reporte_hora: str = "17:30"  # HH:MM, local time
+    reporte_hora: str = "08:00"  # HH:MM, local time
+    reporte_dias: str = "mon-fri"  # APScheduler day_of_week; reports cover the previous day
     reporte_destinatarios: str = ""  # comma-separated emails (used only if the file is missing)
     # One email per line, "#" comments allowed. Re-read on every send, so edits apply
     # without restarting the service. Takes precedence over REPORTE_DESTINATARIOS.

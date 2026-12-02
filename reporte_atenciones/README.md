@@ -1,6 +1,6 @@
 # Reporte diario de atenciones
 
-Todos los días a las **5:30 p. m. (hora de Bogotá)** consulta en DNA Plus (MySQL) las atenciones realizadas en el día y envía un correo por **Brevo** con:
+De **lunes a viernes a las 8:00 a. m. (hora de Bogotá)** consulta en DNA Plus (MySQL) las atenciones del **día anterior** (el lunes, las del viernes) y envía un correo por **Brevo** con:
 
 - **Cuerpo:** totales del día y, **por médico y por entidad**, cuántos atendidos, inasistentes, no se atendieron y cupos libres. Además, atendidos por sede y por tipo de cita.
 - **Adjunto:** Excel `atenciones_AAAA-MM-DD.xlsx` con una fila por atención (hora, documento, paciente, médico, sede, entidad, tipo de cita) y una hoja de resumen.
@@ -31,8 +31,8 @@ Para revisar el Excel generado: `.venv/bin/python -m app.jobs --once --guardar-e
 
 | Para qué | Comando (desde `reporte_atenciones/`) |
 |---|---|
-| Servicio: todos los días a `REPORTE_HORA` | `.venv/bin/python -m app.jobs` |
-| Enviar ahora el reporte de hoy | `.venv/bin/python -m app.jobs --once` |
+| Servicio: `REPORTE_DIAS` a `REPORTE_HORA` | `.venv/bin/python -m app.jobs` |
+| Enviar ahora lo que tocaría hoy (día anterior; lunes → viernes) | `.venv/bin/python -m app.jobs --once` |
 | Reporte de otra fecha | `.venv/bin/python -m app.jobs --fecha 2026-11-27` |
 | Reenviar un día ya enviado | `.venv/bin/python -m app.jobs --fecha 2026-11-27 --forzar` |
 | Tests y lint | `.venv/bin/pytest -q && .venv/bin/ruff check .` |
@@ -50,7 +50,8 @@ Variables de entorno o `.env` (plantilla: [`.env.example`](.env.example)).
 | `BREVO_API_KEY` | Si `DRY_RUN=false` | API key de Brevo (ver abajo) |
 | `REPORTE_REMITENTE_EMAIL` | Si `DRY_RUN=false` | Remitente **verificado en Brevo** |
 | `REPORTE_REMITENTE_NOMBRE` | — | `Reporte de atenciones` |
-| `REPORTE_HORA` | — | `17:30` por defecto (HH:MM, hora local) |
+| `REPORTE_HORA` | — | `08:00` por defecto (HH:MM, hora local) |
+| `REPORTE_DIAS` | — | `mon-fri` por defecto (días de envío) |
 | `TIMEZONE` | — | `America/Bogota` |
 | `REGISTRO_PATH` | — | Registro local de envíos (`data/registro.sqlite3`) |
 | `PENDING_ALERTA_MINUTOS`, `LOG_LEVEL` | — | `15`, `INFO` |
@@ -59,6 +60,7 @@ Variables de entorno o `.env` (plantilla: [`.env.example`](.env.example)).
 
 | Tema | Decisión |
 |---|---|
+| Qué día se reporta | Martes a viernes: el día anterior. Lunes: el viernes, y además sábado y domingo solo si tuvieron atenciones (cada día en su propio correo) |
 | Atención realizada | Cita de `agenda` con `Estado = 'Atendido'` y `fecha_cita` = fecha del reporte |
 | Inasistentes | `Estado = 'Asignada'` (cita asignada a la que el paciente no asistió) |
 | No se atendieron | `Estado = 'Cumplida'` (cita activada, no cerrada como atendida) |
@@ -68,7 +70,7 @@ Variables de entorno o `.env` (plantilla: [`.env.example`](.env.example)).
 | Datos | `usuarios` (paciente), `empleados` (médico), `sedes`, `contratos` → `tventidades` (entidad). Solo columnas no clínicas |
 | Un correo por día | Registro local: un día enviado no se reenvía (salvo `--forzar`). Si falla, se reintenta a los 15 min, hasta 3 veces |
 | Caída a mitad de envío | El día queda `pending`; pasados 15 min se alerta y **no** se reenvía solo (el correo pudo haber salido). Revisar Enviados y usar `--forzar` |
-| Equipo apagado a las 5:30 | Si el servicio arranca antes de las 7:30 p. m., envía igual ese día |
+| Equipo apagado a la hora de envío | Si el servicio arranca dentro de las 2 horas siguientes, envía igual |
 | Día sin atenciones | Se envía igual, indicando 0 |
 | Logs | Solo conteos. Secretos redactados y números largos enmascarados |
 
@@ -82,7 +84,7 @@ Variables de entorno o `.env` (plantilla: [`.env.example`](.env.example)).
 
 ## Despliegue
 
-El equipo donde corra debe estar **encendido a las 5:30 p. m.** y llegar al MySQL de DNA Plus.
+El equipo donde corra debe estar **encendido a las 8:00 a. m. de lunes a viernes** y llegar al MySQL de DNA Plus.
 
 *Servicio systemd* — `/etc/systemd/system/reporte-atenciones.service`:
 
@@ -104,7 +106,7 @@ WantedBy=multi-user.target
 *Alternativa con cron* (sin reintentos automáticos):
 
 ```cron
-30 17 * * * cd /opt/reporte_atenciones && .venv/bin/python -m app.jobs --once >> /var/log/reporte_atenciones.log 2>&1
+0 8 * * 1-5 cd /opt/reporte_atenciones && .venv/bin/python -m app.jobs --once >> /var/log/reporte_atenciones.log 2>&1
 ```
 
 Con cron, el servidor debe estar en hora de Bogotá (`TZ=America/Bogota`).
@@ -123,4 +125,4 @@ Con cron, el servidor debe estar en hora de Bogotá (`TZ=America/Bogota`).
 - [ ] Tratamiento de datos por Brevo cubierto (encargado, Ley 1581).
 - [ ] Destinatarios confirmados, todos institucionales.
 - [ ] Prueba con `DRY_RUN=false --once` recibida por todos los destinatarios.
-- [ ] Servicio instalado en un equipo encendido a las 5:30 p. m.
+- [ ] Servicio instalado en un equipo encendido a las 8:00 a. m. de lunes a viernes.

@@ -8,7 +8,7 @@ from openpyxl import load_workbook
 from app.atenciones import RepositorioAtenciones
 from app.config import Settings
 from app.correo import ResultadoCorreo
-from app.jobs import Ejecutor, crear_scheduler, secretos
+from app.jobs import Ejecutor, crear_scheduler, fechas_a_reportar, secretos
 from app.registro import FAILED, PENDING, SENT, RegistroEnvios
 from tests.conftest import DIA
 
@@ -62,24 +62,82 @@ def test_today_is_computed_in_bogota_time():
     assert ejecutor.hoy() == date(2026, 11, 30)
 
 
-def test_scheduler_runs_daily_at_1730_bogota(engine):
+BOG = ZoneInfo("America/Bogota")
+
+
+def _disparos(scheduler, desde: datetime, n: int) -> list[datetime]:
+    (job,) = scheduler.get_jobs()
+    salida, previo, actual = [], None, desde
+    for _ in range(n):
+        proximo = job.trigger.get_next_fire_time(previo, actual)
+        salida.append(proximo)
+        previo, actual = proximo, proximo + timedelta(minutes=1)
+    return salida
+
+
+def test_scheduler_runs_monday_to_friday_at_8am_bogota(engine):
     scheduler = crear_scheduler(_settings(), _ejecutor(engine))
     (job,) = scheduler.get_jobs()
-    proxima = job.trigger.get_next_fire_time(
-        None, datetime(2026, 11, 30, 12, tzinfo=ZoneInfo("America/Bogota"))
-    )
-    assert (proxima.hour, proxima.minute) == (17, 30)
-    assert proxima.utcoffset() == timedelta(hours=-5)
     assert job.max_instances == 1 and job.coalesce is True
+    # from Saturday 2026-11-28: next fires are Mon..Fri 08:00, then the next Monday
+    disparos = _disparos(scheduler, datetime(2026, 11, 28, 9, tzinfo=BOG), 6)
+    assert [d.date() for d in disparos] == [
+        date(2026, 11, 30),
+        date(2026, 12, 1),
+        date(2026, 12, 2),
+        date(2026, 12, 3),
+        date(2026, 12, 4),
+        date(2026, 12, 7),
+    ]
+    assert all((d.hour, d.minute) == (8, 0) for d in disparos)
+    assert disparos[0].utcoffset() == timedelta(hours=-5)
 
 
-def test_custom_send_time(engine):
-    scheduler = crear_scheduler(_settings(reporte_hora="18:05"), _ejecutor(engine))
-    (job,) = scheduler.get_jobs()
-    proxima = job.trigger.get_next_fire_time(
-        None, datetime(2026, 11, 30, 12, tzinfo=ZoneInfo("America/Bogota"))
-    )
-    assert (proxima.hour, proxima.minute) == (18, 5)
+def test_custom_send_time_and_days(engine):
+    s = _settings(reporte_hora="18:05", reporte_dias="mon-sat")
+    (d,) = _disparos(crear_scheduler(s, _ejecutor(engine)), datetime(2026, 12, 5, 9, tzinfo=BOG), 1)
+    assert (d.date(), d.hour, d.minute) == (date(2026, 12, 5), 18, 5)  # Saturday
+
+
+# ---- which dates are reported ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("hoy", "esperado"),
+    [
+        (date(2026, 12, 1), [date(2026, 11, 30)]),  # Tuesday -> Monday
+        (date(2026, 12, 4), [date(2026, 12, 3)]),  # Friday -> Thursday
+    ],
+)
+def test_weekdays_report_the_previous_day(hoy, esperado):
+    assert fechas_a_reportar(hoy, lambda d: True) == esperado
+
+
+def test_monday_reports_friday_and_skips_empty_weekend():
+    assert fechas_a_reportar(date(2026, 12, 7), lambda d: False) == [date(2026, 12, 4)]
+
+
+def test_monday_adds_weekend_days_with_attentions():
+    sabado = date(2026, 12, 5)
+    assert fechas_a_reportar(date(2026, 12, 7), lambda d: d == sabado) == [
+        date(2026, 12, 4),
+        sabado,
+    ]
+
+
+def test_repository_detects_days_with_attentions(engine):
+    repo = RepositorioAtenciones(engine)
+    assert repo.hay_atenciones(DIA) is True
+    assert repo.hay_atenciones(date(2026, 1, 1)) is False
+
+
+def test_scheduled_run_sends_previous_day(engine):
+    correo = FakeCorreo()
+    martes_8am = datetime(2026, 12, 1, 13, 0, tzinfo=UTC)  # Tue 08:00 Bogota -> report Mon 11-30
+    ejecutor = _ejecutor(engine, correo, reloj=martes_8am)
+    assert ejecutor.fechas_programadas() == [DIA]
+    assert ejecutor.ejecutar(ejecutor.fechas_programadas()[0]).estado == "sent"
+    assert correo.enviados[0][0].asunto.startswith("Atenciones realizadas – lunes 30 de noviembre")
 
 
 # ---- sending ---------------------------------------------------------------

@@ -19,7 +19,7 @@ def _settings(**overrides) -> Settings:
 def test_defaults_are_safe():
     s = _settings()
     assert s.dry_run is True
-    assert s.hora_minuto == (17, 30)
+    assert s.hora_minuto == (8, 0) and s.reporte_dias == "mon-fri"
     assert s.timezone == "America/Bogota"
     assert s.destinatarios == []
 
