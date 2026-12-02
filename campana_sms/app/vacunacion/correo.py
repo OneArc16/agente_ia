@@ -165,12 +165,12 @@ class ClienteCorreoBrevo:
         self._max_intentos = max_intentos
         self._espera = espera or wait_exponential(multiplier=2, min=2, max=30)
 
-    def enviar(self, destino: str, correo: Correo) -> ResultadoCorreo:
+    def enviar(self, destino: str | list[str], correo: Correo) -> ResultadoCorreo:
         if self._dry_run:
             return ResultadoCorreo(ok=True, dry_run=True)
         cuerpo = {
             "sender": {"name": self._s.email_remitente_nombre, "email": self._s.email_remitente},
-            "to": [{"email": destino}],
+            "to": [{"email": d} for d in ([destino] if isinstance(destino, str) else destino)],
             "subject": correo.asunto,
             "htmlContent": correo.html,
             "textContent": correo.texto,

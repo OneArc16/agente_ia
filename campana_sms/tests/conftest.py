@@ -14,6 +14,7 @@ _DDL = [
         Fecha_nacimient DATE, `Teléfono` TEXT, Estado TEXT)""",
     "CREATE TABLE consultas (No_interno INT PRIMARY KEY, Codigo_Tipo_consulta TEXT, Finalidad_consulta TEXT, `Fecha_atención` DATE)",
     "CREATE TABLE factura (No_interno INT, IdUsuario INT)",
+    "CREATE TABLE contratos (idContrato INT PRIMARY KEY, Cod_entidad TEXT)",
 ]
 _DATOS = [
     # id, doc, first name, birth, phone, state
@@ -33,6 +34,7 @@ _DATOS = [
     "INSERT INTO consultas VALUES (100,'890201','11','2026-06-01'),(101,'890201','11','2025-12-15'),"
     "(102,'890201','44','2026-10-01')",
     "INSERT INTO factura VALUES (100,3),(101,8),(102,2)",
+    "INSERT INTO contratos VALUES (1125,'EPS042'),(1124,'EPS042'),(1118,'FIDU24'),(1115,'EPS042')",
 ]
 
 
@@ -45,3 +47,9 @@ def engine():
         for sql in _DDL + _DATOS:
             conn.execute(text(sql))
     return eng
+
+
+@pytest.fixture(autouse=True)
+def _sin_archivo_de_destinatarios(monkeypatch, tmp_path):
+    """Tests never read the real destinatarios.txt in the working directory."""
+    monkeypatch.setenv("REPORTE_DESTINATARIOS_ARCHIVO", str(tmp_path / "no-existe.txt"))

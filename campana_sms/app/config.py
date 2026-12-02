@@ -1,10 +1,34 @@
 """Settings loaded exclusively from environment variables (or .env)."""
 
+import re
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_EMAIL_RE = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$")
+
+
+class DestinatariosError(ValueError):
+    """The recipients file has invalid entries: nothing is sent rather than a partial list."""
+
+
+def leer_destinatarios(archivo: Path) -> list[str]:
+    """One email per line, '#' comments; invalid entries raise with their line number."""
+    correos: list[str] = []
+    invalidos: list[str] = []
+    for numero, linea in enumerate(archivo.read_text(encoding="utf-8-sig").splitlines(), 1):
+        texto = linea.split("#", 1)[0].strip()
+        for correo in (c.strip().lower() for c in re.split(r"[,;\s]+", texto) if c.strip()):
+            if _EMAIL_RE.match(correo):
+                correos.append(correo)
+            else:
+                invalidos.append(f"line {numero}")
+    if invalidos:
+        raise DestinatariosError(f"invalid email(s) in {archivo.name}: {', '.join(invalidos)}")
+    return list(dict.fromkeys(correos))
 
 
 class Settings(BaseSettings):
@@ -43,9 +67,18 @@ class Settings(BaseSettings):
     # Public https URLs of the email banners (e.g. uploaded to Brevo > Biblioteca > Imágenes)
     vacunacion_img_cabecera_url: str | None = Field(default=None, pattern=r"^https://\S+$")
     vacunacion_img_pie_url: str | None = Field(default=None, pattern=r"^https://\S+$")
+    # Daily statistics email sent right after the vaccination run
+    reporte_destinatarios_archivo: str = "destinatarios.txt"
+    reporte_solo_con_envios: bool = False  # true: skip the stats email on days with 0 sends
 
     dry_run: bool = True
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    @property
+    def destinatarios_reporte(self) -> list[str]:
+        """Re-read on every access, so edits apply without restarting the service."""
+        archivo = Path(self.reporte_destinatarios_archivo)
+        return leer_destinatarios(archivo) if archivo.is_file() else []
 
     @property
     def ids_contratos(self) -> list[int]:

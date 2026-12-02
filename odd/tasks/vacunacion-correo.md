@@ -16,6 +16,7 @@ Branch: `feat/campana-sms` · Project: `campana_sms/` (module `app/vacunacion/`)
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
+| T2 | L9 | inline | done | next |
 | T1 | S1-S6 | inline | done (pending Brevo email key + sender in campana_sms/.env) | next |
 
 - T1: milestones from the sheet, child selection, Brevo email client, email content, daily scheduler with idempotent send log, tests, README.
@@ -30,3 +31,5 @@ Branch: `feat/campana-sms` · Project: `campana_sms/` (module `app/vacunacion/`)
 - **L6** (2026-12-02, user): "LLEGÓ BIEN, SE NOS OLVIDO COLOCAR LOS HORARIOS DE VACUNACION LUNES A VIERNES DE 8:00AM 12:00M A 01:00PM A 04:00PM" -> email shows "Horario de vacunación: lunes a viernes de 8:00 a. m. a 12:00 m. y de 1:00 p. m. a 4:00 p. m." (HTML and text). 75 tests pass.
 - **L7** (2026-12-02, user): "EN @campana_sms/img/ TE DEJE DOS IMAGENES LA CEBECERA Y EL PIE DE PAGINA PARA EL CORREO, COLOCALOS PARA LOS CORREOS DE VACUNACION". Banners 1200x360 (128 KB) and 1200x260 (101 KB). Email clients block data: URIs (Gmail) and attachments do not render inline, so banners are referenced by public https URL (VACUNACION_IMG_CABECERA_URL / VACUNACION_IMG_PIE_URL); without URLs the email renders without images. Pending: user uploads to Brevo Biblioteca and provides URLs. 81 tests pass.
 - **L8** (evidence): banner URLs hosted on img.mailinblue.com, public, 1200x360 / 1200x260 (originals). Preview email with both banners to fcorrea@sism.com.co delivered 16:00:26.
+- **L9** (2026-12-02, user): "en el proyecto de campaña sms, hay que generar un reporte y enviarlo a los destinatarios de esta ruta @campana_sms/destinatarios.txt , en el reporte deben ir las estadisticas de correos enviados por vacunas segun el esquema que te dimos, con una columna pivote por las EPS del contrato de PYM." + frequency: "Despues de haber enviado todos los correos del dia". -> T2: daily stats email after the vaccination run; rows = schedule vaccine/dose, columns = PyM EPS (Coosalud EPS042, FOMAG FIDU24) + total; sent even when 0 (assumption, configurable); recipients file campana_sms/destinatarios.txt (6 valid @sism.com.co, git-ignored). Send log stores EPS per email from now on.
+- **L10** (evidence, T2): stats email (vaccine/dose rows x EPS columns + total, failures), sent once per day after the run; send log now stores EPS (old DBs migrated). Recipients file: 6 valid @sism.com.co. Dry run 2026-12-02: run ok, stats total=0 (dry run records nothing). 94 tests pass.

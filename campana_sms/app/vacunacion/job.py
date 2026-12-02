@@ -3,6 +3,9 @@
     python -m app.vacunacion.job --once     # run now (DRY_RUN=true by default: no email)
     python -m app.vacunacion.job            # scheduler: every day at VACUNACION_HORA (Bogota)
 
+After each run, a statistics email (emails sent per vaccine, pivoted by PyM EPS) goes to the
+recipients in destinatarios.txt (once per day).
+
 A reminder for a milestone is due from (milestone date - DIAS_ANTICIPACION) until the milestone
 date itself, so a missed day is caught up on the next run. Each (child, milestone) is emailed at
 most once (successful sends are recorded in the local send log).
@@ -28,6 +31,7 @@ from app.db import make_engine_solo_lectura
 from app.vacunacion.correo import ClienteCorreoBrevo, construir_correo
 from app.vacunacion.esquema import ESQUEMA, Hito
 from app.vacunacion.ninos import Nino, seleccionar_ninos
+from app.vacunacion.reporte import enviar_reporte_del_dia
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +68,35 @@ class RegistroVacunacion:
                    id INTEGER PRIMARY KEY, id_usuario INTEGER NOT NULL, hito TEXT NOT NULL,
                    enviado_en TEXT NOT NULL, ok INTEGER NOT NULL, message_id TEXT, error TEXT)"""
         )
+        columnas = {f[1] for f in self._conn.execute("PRAGMA table_info(recordatorios_vacuna)")}
+        if "eps" not in columnas:  # added after the first version: older rows have no EPS
+            self._conn.execute("ALTER TABLE recordatorios_vacuna ADD COLUMN eps TEXT")
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS reportes_vacuna (dia TEXT PRIMARY KEY, enviado_en TEXT)"
+        )
+
+    def envios_entre(self, desde: datetime, hasta: datetime) -> list[tuple[str, str, bool]]:
+        """(hito, eps, ok) of every send attempt in [desde, hasta)."""
+        filas = self._conn.execute(
+            "SELECT hito, COALESCE(eps, 'SIN EPS'), ok FROM recordatorios_vacuna "
+            "WHERE enviado_en >= ? AND enviado_en < ?",
+            (desde.isoformat(), hasta.isoformat()),
+        )
+        return [(h, e, bool(ok)) for h, e, ok in filas]
+
+    def reporte_enviado(self, dia: date) -> bool:
+        return (
+            self._conn.execute(
+                "SELECT 1 FROM reportes_vacuna WHERE dia = ?", (dia.isoformat(),)
+            ).fetchone()
+            is not None
+        )
+
+    def marcar_reporte(self, dia: date, cuando: datetime) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO reportes_vacuna (dia, enviado_en) VALUES (?, ?)",
+            (dia.isoformat(), cuando.isoformat()),
+        )
 
     def enviado(self, id_usuario: int, hito: str) -> bool:
         return (
@@ -82,11 +115,13 @@ class RegistroVacunacion:
         ok: bool,
         message_id: str | None,
         error: str | None,
+        eps: str | None = None,
     ) -> None:
         self._conn.execute(
             "INSERT INTO recordatorios_vacuna "
-            "(id_usuario, hito, enviado_en, ok, message_id, error) VALUES (?, ?, ?, ?, ?, ?)",
-            (id_usuario, hito, cuando.isoformat(), int(ok), message_id, error),
+            "(id_usuario, hito, enviado_en, ok, message_id, error, eps) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (id_usuario, hito, cuando.astimezone(UTC).isoformat(), int(ok), message_id, error, eps),
         )
 
 
@@ -142,6 +177,7 @@ def ejecutar(
                 resultado.ok,
                 resultado.message_id,
                 resultado.error,
+                nino.eps,
             )
             if resultado.ok:
                 r.enviados += 1
@@ -189,6 +225,8 @@ def main(argv: list[str] | None = None) -> int:
             ejecutar(settings, engine, cliente, registro)
         except Exception:
             logger.exception("ALERT vaccination run failed")
+        # Right after the day's reminders: statistics email to destinatarios.txt
+        enviar_reporte_del_dia(settings, registro, cliente, datetime.now(UTC))
 
     if args.once:
         tarea()

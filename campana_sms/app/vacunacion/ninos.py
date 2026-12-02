@@ -7,14 +7,16 @@ from datetime import date
 from sqlalchemy import Engine, bindparam, text
 
 from app.candidatos import _como_fecha
+from app.eps import nombre_eps
 
 _EMAIL = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[A-Za-z]{2,}$")
 
 _SQL_NINOS = text(
     """
     SELECT DISTINCT u.IdUsuario, u.Primer_nombre, u.Fecha_nacimient,
-           u.email AS email, u.`CorreoElectrónico` AS correo
+           u.email AS email, u.`CorreoElectrónico` AS correo, k.Cod_entidad AS eps
     FROM usuariosporcontrato upc
+    JOIN contratos k ON k.idContrato = upc.idContrato
     JOIN usuarios u ON u.`Identificación_usuario` = upc.NoDocumento
     WHERE upc.idContrato IN :contratos AND u.Estado = 'ACTIVO' AND u.Fecha_nacimient >= :desde
     """
@@ -27,6 +29,7 @@ class Nino:
     primer_nombre: str
     nacimiento: date
     correo: str | None
+    eps: str = "SIN EPS"  # display name, see app.eps
 
 
 def correo_valido(*valores: str | None) -> str | None:
@@ -52,5 +55,6 @@ def seleccionar_ninos(engine: Engine, contratos: list[int], hoy: date) -> list[N
                 primer_nombre=nombre[0].capitalize() if nombre else "",
                 nacimiento=nacimiento,
                 correo=correo_valido(f["email"], f["correo"]),
+                eps=nombre_eps(f["eps"]),
             )
     return list(ninos.values())

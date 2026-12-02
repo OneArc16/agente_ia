@@ -61,3 +61,11 @@ DRY_RUN=false .venv/bin/python -m app.vacunacion.job       # servicio diario a l
 ```
 
 Variables: `BREVO_EMAIL_API_KEY` (clave con "Emails transaccionales"), `EMAIL_REMITENTE` (remitente verificado en Brevo, dominio `sism.com.co`), `EMAIL_REMITENTE_NOMBRE`, `DIAS_ANTICIPACION`, `VACUNACION_HORA`.
+
+## Reporte diario de recordatorios de vacunación
+
+Justo después de cada ejecución diaria del recordatorio, se envía un correo con las **estadísticas de correos enviados ese día por vacuna del esquema**, con una **columna por EPS del contrato PyM** (COOSALUD, FOMAG) y el total. Incluye cuántos correos fallaron. Solo conteos, sin datos de pacientes.
+
+- Destinatarios: `destinatarios.txt` (un correo por línea, `#` para comentarios; no se sube a git). Se relee en cada envío; si tiene un correo inválido o no existe, no se envía y queda una alerta `ALERT`.
+- Se envía una vez por día, aunque el total sea 0 (`REPORTE_SOLO_CON_ENVIOS=true` para omitirlo en días sin envíos).
+- Cada correo de recordatorio corresponde a una edad e incluye todas sus vacunas, por eso suma en cada vacuna de esa edad; la fila "Correos enviados" cuenta correos.
