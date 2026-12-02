@@ -7,7 +7,7 @@ Envía por SMS (Brevo) una invitación a agendar la **Valoración Integral de su
 | Regla | Criterio |
 |---|---|
 | Población | `usuariosporcontrato` con contratos PyM `1125` (COOSALUD CONT PYM), `1124` (COSSALUD PYM), `1118` (FOMAG PYP) → `usuarios` por documento, `Estado = 'ACTIVO'` |
-| Ya tiene valoración | `consultas` con CUPS `890201` y finalidad `11` en los últimos `VI_MESES` meses (enlace `consultas` → `factura` → paciente) |
+| Ya tiene valoración | `consultas` con CUPS `890201` y finalidad `11` desde el **1 de enero del año en curso** (enlace `consultas` → `factura` → paciente) |
 | Teléfono | `usuarios.Teléfono` como celular colombiano (`3XXXXXXXXX`) |
 | Curso de vida | Por fecha de nacimiento (Res. 3280): 0-5, 6-11, 12-17, 18-28, 29-59, 60+ |
 | No repetir | A un paciente no se le reenvía antes de `REENVIO_DIAS` días |

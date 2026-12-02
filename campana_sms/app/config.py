@@ -20,7 +20,6 @@ class Settings(BaseSettings):
 
     # Valoración integral campaign
     contratos_pym: str = "1125,1124,1118"  # COOSALUD CONT PYM, COSSALUD PYM, FOMAG PYP
-    vi_meses: int = Field(default=12, gt=0)  # valoración integral considered current for N months
     reenvio_dias: int = Field(default=90, gt=0)  # never SMS the same patient again within N days
     hora_inicio: int = Field(default=8, ge=0, le=23)  # send window, Bogota local hour
     hora_fin: int = Field(default=20, ge=1, le=24)

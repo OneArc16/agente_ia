@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime
 import pytest
 
 from app.brevo_sms import ResultadoSms
-from app.campana import ejecutar, restar_meses
+from app.campana import ejecutar, inicio_de_anio
 from app.candidatos import curso_de_vida, edad, seleccionar
 from app.config import Settings
 from app.mensajes import PLANTILLAS, mensaje
@@ -75,9 +75,9 @@ def test_age_counts_birthday_not_reached():
 
 
 def test_selects_only_pym_active_with_mobile_and_without_recent_vi(engine):
-    sel = seleccionar(engine, PYM, desde=date(2025, 12, 2), hoy=HOY)
+    sel = seleccionar(engine, PYM, desde=date(2026, 1, 1), hoy=HOY)
     ids = sorted(c.id_usuario for c in sel.candidatos)
-    # 1 ok (twice in contracts), 2 ok (VI purpose 44 does not count), 8 ok (VI too old)
+    # 1 ok (twice in contracts), 2 ok (VI purpose 44 does not count), 8 ok (VI was last year)
     assert ids == [1, 2, 8]
     assert sel.capitados == 6  # 1,2,3,4,7,8 (5 inactive, 6 asistencial only)
     assert (sel.con_valoracion, sel.sin_movil, sel.sin_fecha_nacimiento) == (1, 1, 1)
@@ -167,6 +167,6 @@ def test_logs_have_no_full_phone_or_patient_name(engine, caplog):
     assert "3001111111" not in caplog.text and "ANA" not in caplog.text
 
 
-def test_subtract_months():
-    assert restar_meses(date(2026, 12, 2), 12) == date(2025, 12, 2)
-    assert restar_meses(date(2026, 3, 31), 1) == date(2026, 2, 28)
+def test_valoracion_window_starts_on_january_first():
+    assert inicio_de_anio(date(2026, 12, 2)) == date(2026, 1, 1)
+    assert inicio_de_anio(date(2027, 1, 1)) == date(2027, 1, 1)

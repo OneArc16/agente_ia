@@ -3,8 +3,8 @@
     python -m app.campana                 # DRY_RUN (default): counts + masked sample, no SMS
     python -m app.campana --limite 50     # with DRY_RUN=false: send up to 50 SMS now
 
-Rules: PyM capitated + ACTIVO, no valoración integral in the last VI_MESES months, not messaged
-in the last REENVIO_DIAS days, only between HORA_INICIO and HORA_FIN (Bogota).
+Rules: PyM capitated + ACTIVO, no valoración integral since January 1 of the current year,
+not messaged in the last REENVIO_DIAS days, only between HORA_INICIO and HORA_FIN (Bogota).
 """
 
 import argparse
@@ -42,10 +42,9 @@ class ResumenCampana:
     fuera_de_horario: bool = False
 
 
-def restar_meses(dia: date, meses: int) -> date:
-    total = dia.year * 12 + (dia.month - 1) - meses
-    anio, mes = divmod(total, 12)
-    return date(anio, mes + 1, min(dia.day, 28))
+def inicio_de_anio(dia: date) -> date:
+    """A valoración integral counts for the calendar year it was done in (user rule)."""
+    return date(dia.year, 1, 1)
 
 
 def ejecutar(
@@ -62,9 +61,7 @@ def ejecutar(
     hoy = local.date()
     r = ResumenCampana()
 
-    seleccion = seleccionar(
-        engine, settings.ids_contratos, restar_meses(hoy, settings.vi_meses), hoy
-    )
+    seleccion = seleccionar(engine, settings.ids_contratos, inicio_de_anio(hoy), hoy)
     r.capitados = seleccion.capitados
     r.con_valoracion = seleccion.con_valoracion
     r.sin_movil = seleccion.sin_movil

@@ -24,13 +24,13 @@ _DATOS = [
     "INSERT INTO usuarios VALUES (5,'D5','SOFIA','2010-02-02','3005555555','INACTIVO')",  # inactive
     "INSERT INTO usuarios VALUES (6,'D6','MARIO','1985-09-09','3006666666','ACTIVO')",  # asistencial only
     "INSERT INTO usuarios VALUES (7,'D7','PEDRO',NULL,'3007777777','ACTIVO')",  # no birthdate
-    "INSERT INTO usuarios VALUES (8,'D8','JUAN','2001-01-01','3008888888','ACTIVO')",  # old VI (2 years)
+    "INSERT INTO usuarios VALUES (8,'D8','JUAN','2001-01-01','3008888888','ACTIVO')",  # VI last December -> not current this year
     # PyM contracts 1125/1118; D1 appears twice (two contracts) -> counted once
     "INSERT INTO usuariosporcontrato (idContrato, TipoDocumento, NoDocumento) VALUES "
     "(1125,'RC','D1'),(1118,'RC','D1'),(1125,'CC','D2'),(1125,'CC','D3'),(1125,'CC','D4'),"
     "(1125,'TI','D5'),(1115,'CC','D6'),(1125,'CC','D7'),(1118,'CC','D8')",
     # valoración integral: EVA recent; JUAN 2 years ago; LUIS has a 890201 with other purpose
-    "INSERT INTO consultas VALUES (100,'890201','11','2026-06-01'),(101,'890201','11','2024-11-01'),"
+    "INSERT INTO consultas VALUES (100,'890201','11','2026-06-01'),(101,'890201','11','2025-12-15'),"
     "(102,'890201','44','2026-10-01')",
     "INSERT INTO factura VALUES (100,3),(101,8),(102,2)",
 ]
