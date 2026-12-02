@@ -24,6 +24,7 @@ from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy.engine import make_url
 
 from app.atenciones import RepositorioAtenciones
+from app.calendario import es_habil, nombre_festivo
 from app.config import Settings, get_settings
 from app.correo import ClienteBrevo
 from app.db import make_engine_solo_lectura, normalizar_url
@@ -122,17 +123,24 @@ class Ejecutor:
         return Resultado("failed", total=total, motivo=error)
 
 
-def fechas_a_reportar(hoy: date, hay_atenciones: Callable[[date], bool]) -> list[date]:
-    """Dates covered by the report sent on ``hoy`` (user rule: previous day; Monday -> Friday).
+def fechas_a_reportar(
+    hoy: date,
+    hay_atenciones: Callable[[date], bool],
+    es_dia_habil: Callable[[date], bool] = es_habil,
+) -> list[date]:
+    """Dates covered by the report sent on ``hoy``.
 
-    On Monday the weekend days are added only if they had attended appointments (rare).
+    User rules: the previous business day (Monday -> Friday; after a holiday -> the last
+    business day before it). Non-business days in between (weekends, holidays) are added
+    only if they had attended appointments, each in its own email.
     """
-    if hoy.weekday() == 0:  # Monday
-        viernes = hoy - timedelta(days=3)
-        return [viernes] + [
-            d for d in (hoy - timedelta(days=2), hoy - timedelta(days=1)) if hay_atenciones(d)
-        ]
-    return [hoy - timedelta(days=1)]
+    dia = hoy - timedelta(days=1)
+    extras: list[date] = []
+    while not es_dia_habil(dia):
+        if hay_atenciones(dia):
+            extras.append(dia)
+        dia -= timedelta(days=1)
+    return [dia] + sorted(extras)
 
 
 def secretos(settings: Settings) -> list[str]:
@@ -160,6 +168,10 @@ def crear_scheduler(settings: Settings, ejecutor: Ejecutor) -> BlockingScheduler
     scheduler = BlockingScheduler(timezone=zona)
 
     def tarea(fecha: date | None = None, restantes: int = REINTENTOS) -> None:
+        hoy = ejecutor.hoy()
+        if fecha is None and not es_habil(hoy):
+            logger.info("no report today %s: holiday %s", hoy, nombre_festivo(hoy))
+            return
         for dia in [fecha] if fecha else ejecutor.fechas_programadas():
             resultado = ejecutor.ejecutar(dia)
             if resultado.estado == "failed" and restantes > 0:

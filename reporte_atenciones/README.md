@@ -1,6 +1,6 @@
 # Reporte diario de atenciones
 
-De **lunes a viernes a las 8:00 a. m. (hora de Bogotá)** consulta en DNA Plus (MySQL) las atenciones del **día anterior** (el lunes, las del viernes) y envía un correo por **Brevo** con:
+Los **días hábiles a las 8:00 a. m. (hora de Bogotá)** consulta en DNA Plus (MySQL) las atenciones del **último día hábil** (el lunes, las del viernes; tras un festivo, las del día hábil anterior) y envía un correo por **Brevo** con:
 
 - **Cuerpo:** totales del día y, **por médico y por entidad**, cuántos atendidos, inasistentes, no se atendieron y cupos libres. Además, atendidos por sede y por tipo de cita.
 - **Adjunto:** Excel `atenciones_AAAA-MM-DD.xlsx` con una fila por atención (hora, documento, paciente, médico, sede, entidad, tipo de cita) y una hoja de resumen.
@@ -60,7 +60,8 @@ Variables de entorno o `.env` (plantilla: [`.env.example`](.env.example)).
 
 | Tema | Decisión |
 |---|---|
-| Qué día se reporta | Martes a viernes: el día anterior. Lunes: el viernes, y además sábado y domingo solo si tuvieron atenciones (cada día en su propio correo) |
+| Qué día se reporta | El **último día hábil** anterior (lunes → viernes; después de un festivo → el día hábil previo). Fines de semana y festivos solo se reportan si tuvieron atenciones, cada uno en su propio correo |
+| Festivos | Calendario de Colombia del paquete `holidays` (Ley Emiliani y Ley 2578 de 2026 incluidas). En festivos no se envía. Mantener el paquete actualizado si cambian los festivos |
 | Atención realizada | Cita de `agenda` con `Estado = 'Atendido'` y `fecha_cita` = fecha del reporte |
 | Inasistentes | `Estado = 'Asignada'` (cita asignada a la que el paciente no asistió) |
 | No se atendieron | `Estado = 'Cumplida'` (cita activada, no cerrada como atendida) |

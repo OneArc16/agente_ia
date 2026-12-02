@@ -261,3 +261,47 @@ def test_invalid_recipients_file_fails_the_run_and_sends_nothing(engine, tmp_pat
         resultado = ejecutor.ejecutar(DIA)
     assert resultado.estado == "failed" and correo.enviados == []
     assert registro.estado(DIA) == FAILED and "ALERT" in caplog.text
+
+
+# ---- Colombian holidays ------------------------------------------------------
+
+
+def test_colombian_calendar_knows_holidays_and_emiliani_moves():
+    from app.calendario import es_habil, nombre_festivo
+
+    assert not es_habil(date(2026, 12, 8))  # Inmaculada Concepción (Tuesday)
+    assert not es_habil(date(2026, 11, 16))  # Independencia de Cartagena moved to Monday
+    assert not es_habil(date(2026, 7, 13))  # Virgen de Chiquinquirá (Ley 2578 de 2026) -> Monday
+    assert not es_habil(date(2026, 12, 5))  # Saturday
+    assert es_habil(date(2026, 12, 7)) and es_habil(date(2026, 11, 11))
+    assert "Inmaculada" in nombre_festivo(date(2026, 12, 8))
+
+
+@pytest.mark.parametrize(
+    ("hoy", "esperado"),
+    [
+        (date(2026, 12, 9), [date(2026, 12, 7)]),  # Wed after Tue holiday -> Monday
+        (date(2026, 11, 17), [date(2026, 11, 13)]),  # Tue after Monday holiday -> Friday
+        (date(2026, 7, 14), [date(2026, 7, 10)]),  # after Chiquinquirá Monday -> Friday
+        (date(2026, 12, 28), [date(2026, 12, 24)]),  # Monday after Christmas Friday -> Thursday
+    ],
+)
+def test_report_covers_the_last_business_day(hoy, esperado):
+    assert fechas_a_reportar(hoy, lambda d: False) == esperado
+
+
+def test_holiday_with_attentions_is_reported_separately():
+    festivo = date(2026, 12, 8)
+    assert fechas_a_reportar(date(2026, 12, 9), lambda d: d == festivo) == [
+        date(2026, 12, 7),
+        festivo,
+    ]
+
+
+def test_scheduler_sends_nothing_on_a_holiday(engine):
+    correo = FakeCorreo()
+    festivo_8am = datetime(2026, 12, 8, 13, 0, tzinfo=UTC)  # Tue 2026-12-08 08:00 Bogota
+    scheduler = crear_scheduler(_settings(), _ejecutor(engine, correo, reloj=festivo_8am))
+    (job,) = scheduler.get_jobs()
+    job.func()
+    assert correo.enviados == []
