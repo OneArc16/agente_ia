@@ -1,0 +1,28 @@
+# Recordatorio de vacunación por correo
+
+Objective: automatic daily email (Brevo) to guardians of PyM capitated ACTIVO children, 7 days before each vaccination milestone of the PAI schedule, as induced demand from IPS SISM.
+Branch: `feat/campana-sms` · Project: `campana_sms/` (module `app/vacunacion/`) · Test runner: `pytest`.
+
+## Specs
+
+- **S1** — Schedule source: `docs/Esquema_Vacunacion_Menores_5_Anos_PAI_Colombia.xlsx` ("ESTE ES EL ESQUEMA DE VACUNACION EN COLOMBIA PARA MENORES DE 5 AÑOS").
+- **S2** — Population: "TODOS LOS AFILIADOS CAPITADOS DEL CONTRATO DE PYM ACTIVOS" = usuariosporcontrato 1125/1124/1118 + usuarios.Estado='ACTIVO' (same rule as campana-sms S3).
+- **S3** — Timing: "7 DIAS ANTES QU EL NIÑO NECESITE COLOCAR LA VACUNA. EJEMPLO SI LA VACUNA ES A LOS 2 MESES DE EDAD QUE ENVIE EL CORREO AL MES 7 DIAS ANTES QUE CUMPLA LA EDAD INCLUYENDO LA VACUNA QUE SE LE TIENE APLICAR".
+- **S4** — Recipient: "EL CORREO LO SACAS DE LA BD DEL USUARIO" (usuarios.email, fallback usuarios.CorreoElectrónico).
+- **S5** — Automation: "HAZ LA CONFIGURACION DE CODIGO PARA QUE SE HAGA AUTOMATICAMENTE".
+- **S6** — Content: "EL CORREO DEBE SER UN INDUCCION A LA DEMANDA DE PARTE DE IPS SISM PARA QUE TRAIGAN AL NIÑO Y SE VACUNE, DANDOLE LA IMPORTANCIA DE QUE LA VACUNA LES PROTEGE SU SALUD DE ENFERMEDADES FUTURAS."
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|---|---|---|---|---|
+| T1 | S1-S6 | inline | done (pending Brevo email key + sender in campana_sms/.env) | next |
+
+- T1: milestones from the sheet, child selection, Brevo email client, email content, daily scheduler with idempotent send log, tests, README.
+
+## Log
+
+- **L1** (2026-12-02, user): request quoted in S1-S6.
+- **L2** (evidence): PyM ACTIVO children born since 2020-12-01: 245; valid email 181 (`email` 176, `CorreoElectrónico` 15); by age: 0-11 m 12 (7 with email), 12-23 m 21 (13), 2-5 y 212 (161).
+- **L3** (assumptions, to confirm): milestone ages = standard target of each range (2, 4, 6, 7, 9, 12, 18 months; influenza annual at 2, 3, 4 years; 5 years). Newborn doses excluded (applied at birth). Measles-rubella "dosis cero" excluded (conditional on circular). No vaccination history available (no PAIWEB access), so the email says the vaccines "le corresponden" and asks to ignore if already applied.
+- **L4** (evidence, T1): 73 tests pass. Dry run on production 2026-12-02: ninos 245, con correo 181, due today 11 (4 without email; by milestone 4a 1, 3a 2, 5a 2, 12m 1, 18m 1). Forecast next 30 days: 15 emails, max 3/day.

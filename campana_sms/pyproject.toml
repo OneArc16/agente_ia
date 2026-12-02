@@ -10,6 +10,7 @@ dependencies = [
     "pymysql>=1.1",
     "pydantic-settings>=2.4",
     "tenacity>=9.0",
+    "apscheduler>=3.10,<4",
 ]
 
 [project.optional-dependencies]
@@ -35,3 +36,5 @@ select = ["E", "F", "I", "UP", "B"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/conftest.py" = ["E501"]
+"tests/test_vacunacion.py" = ["E501"]
+"app/vacunacion/correo.py" = ["E501"]  # HTML email template

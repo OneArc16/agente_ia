@@ -1,0 +1,213 @@
+"""Daily vaccination reminder by email.
+
+    python -m app.vacunacion.job --once     # run now (DRY_RUN=true by default: no email)
+    python -m app.vacunacion.job            # scheduler: every day at VACUNACION_HORA (Bogota)
+
+A reminder for a milestone is due from (milestone date - DIAS_ANTICIPACION) until the milestone
+date itself, so a missed day is caught up on the next run. Each (child, milestone) is emailed at
+most once (successful sends are recorded in the local send log).
+"""
+
+import argparse
+import logging
+import signal
+import sqlite3
+import sys
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from apscheduler.schedulers.blocking import BlockingScheduler
+from apscheduler.triggers.cron import CronTrigger
+
+from app.config import Settings, get_settings
+from app.db import make_engine_solo_lectura
+from app.vacunacion.correo import ClienteCorreoBrevo, construir_correo
+from app.vacunacion.esquema import ESQUEMA, Hito
+from app.vacunacion.ninos import Nino, seleccionar_ninos
+
+logger = logging.getLogger(__name__)
+
+
+def sumar_meses(dia: date, meses: int) -> date:
+    """Same day N months later; end-of-month births fall on the last day of the target month."""
+    total = dia.year * 12 + dia.month - 1 + meses
+    anio, mes = divmod(total, 12)
+    for d in (dia.day, 30, 29, 28):
+        try:
+            return date(anio, mes + 1, d)
+        except ValueError:
+            continue
+    raise ValueError(dia)
+
+
+def hitos_pendientes(nino: Nino, hoy: date, anticipacion: int) -> list[tuple[Hito, date]]:
+    """Milestones whose reminder window [date - anticipacion, date] contains today."""
+    salida = []
+    for hito in ESQUEMA:
+        fecha = sumar_meses(nino.nacimiento, hito.meses)
+        if fecha - timedelta(days=anticipacion) <= hoy <= fecha:
+            salida.append((hito, fecha))
+    return salida
+
+
+class RegistroVacunacion:
+    def __init__(self, path: str) -> None:
+        if path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(path, isolation_level=None)
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS recordatorios_vacuna (
+                   id INTEGER PRIMARY KEY, id_usuario INTEGER NOT NULL, hito TEXT NOT NULL,
+                   enviado_en TEXT NOT NULL, ok INTEGER NOT NULL, message_id TEXT, error TEXT)"""
+        )
+
+    def enviado(self, id_usuario: int, hito: str) -> bool:
+        return (
+            self._conn.execute(
+                "SELECT 1 FROM recordatorios_vacuna WHERE id_usuario = ? AND hito = ? AND ok = 1",
+                (id_usuario, hito),
+            ).fetchone()
+            is not None
+        )
+
+    def registrar(
+        self,
+        id_usuario: int,
+        hito: str,
+        cuando: datetime,
+        ok: bool,
+        message_id: str | None,
+        error: str | None,
+    ) -> None:
+        self._conn.execute(
+            "INSERT INTO recordatorios_vacuna "
+            "(id_usuario, hito, enviado_en, ok, message_id, error) VALUES (?, ?, ?, ?, ?, ?)",
+            (id_usuario, hito, cuando.isoformat(), int(ok), message_id, error),
+        )
+
+
+@dataclass
+class Resumen:
+    ninos: int = 0
+    con_correo: int = 0
+    pendientes: int = 0
+    sin_correo: int = 0
+    ya_enviados: int = 0
+    enviados: int = 0
+    fallidos: int = 0
+    por_hito: Counter = field(default_factory=Counter)
+
+
+def ejecutar(
+    settings: Settings,
+    engine,
+    cliente: ClienteCorreoBrevo,
+    registro: RegistroVacunacion,
+    reloj: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> Resumen:
+    ahora = reloj()
+    hoy = ahora.astimezone(ZoneInfo(settings.timezone)).date()
+    r = Resumen()
+    ninos = seleccionar_ninos(engine, settings.ids_contratos, hoy)
+    r.ninos = len(ninos)
+    r.con_correo = sum(1 for n in ninos if n.correo)
+    for nino in ninos:
+        for hito, fecha in hitos_pendientes(nino, hoy, settings.dias_anticipacion):
+            r.pendientes += 1
+            if not nino.correo:
+                r.sin_correo += 1
+                continue
+            if registro.enviado(nino.id_usuario, hito.clave):
+                r.ya_enviados += 1
+                continue
+            r.por_hito[hito.clave] += 1
+            resultado = cliente.enviar(
+                nino.correo, construir_correo(nino.primer_nombre, hito, fecha)
+            )
+            if resultado.dry_run:
+                continue
+            registro.registrar(
+                nino.id_usuario,
+                hito.clave,
+                reloj(),
+                resultado.ok,
+                resultado.message_id,
+                resultado.error,
+            )
+            if resultado.ok:
+                r.enviados += 1
+            else:
+                r.fallidos += 1
+                logger.error(
+                    "ALERT vaccination email failed child=%s hito=%s error=%s",
+                    nino.id_usuario,
+                    hito.clave,
+                    resultado.error,
+                )
+    logger.info(
+        "vaccination run dry_run=%s ninos=%d con_correo=%d pendientes=%d sin_correo=%d "
+        "ya_enviados=%d enviados=%d fallidos=%d por_hito=%s",
+        settings.dry_run,
+        r.ninos,
+        r.con_correo,
+        r.pendientes,
+        r.sin_correo,
+        r.ya_enviados,
+        r.enviados,
+        r.fallidos,
+        dict(r.por_hito),
+    )
+    return r
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Daily vaccination reminder emails")
+    parser.add_argument("--once", action="store_true", help="run now and exit")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+    settings = get_settings()
+    if not settings.atenciones_database_url:
+        print("error: ATENCIONES_DATABASE_URL is not set", file=sys.stderr)
+        return 2
+    engine = make_engine_solo_lectura(settings.atenciones_database_url.get_secret_value())
+    cliente = ClienteCorreoBrevo(settings)
+    registro = RegistroVacunacion(settings.registro_path)
+
+    def tarea() -> None:
+        try:
+            ejecutar(settings, engine, cliente, registro)
+        except Exception:
+            logger.exception("ALERT vaccination run failed")
+
+    if args.once:
+        tarea()
+        return 0
+    zona = ZoneInfo(settings.timezone)
+    hora, minuto = (int(x) for x in settings.vacunacion_hora.split(":"))
+    scheduler = BlockingScheduler(timezone=zona)
+    scheduler.add_job(
+        tarea,
+        CronTrigger(hour=hora, minute=minuto, timezone=zona),
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=6 * 3600,
+    )
+    signal.signal(signal.SIGTERM, lambda *_: scheduler.shutdown(wait=True))
+    logger.info(
+        "vaccination scheduler: daily at %s %s", settings.vacunacion_hora, settings.timezone
+    )
+    try:
+        scheduler.start()
+    except (KeyboardInterrupt, SystemExit):
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

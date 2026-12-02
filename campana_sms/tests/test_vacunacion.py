@@ -1,0 +1,246 @@
+import json
+import logging
+from datetime import UTC, date, datetime
+
+import httpx
+import pytest
+import respx
+from sqlalchemy import text
+from tenacity import wait_none
+
+from app.config import Settings
+from app.vacunacion.correo import (
+    BREVO_EMAIL_URL,
+    ClienteCorreoBrevo,
+    CorreoConfigError,
+    ResultadoCorreo,
+    construir_correo,
+)
+from app.vacunacion.esquema import ESQUEMA
+from app.vacunacion.job import RegistroVacunacion, ejecutar, hitos_pendientes, sumar_meses
+from app.vacunacion.ninos import Nino, correo_valido, seleccionar_ninos
+
+HOY = date(2026, 12, 2)
+A_LAS_7 = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)  # 07:00 Bogota
+HITO = {h.clave: h for h in ESQUEMA}
+
+
+@pytest.fixture
+def engine_ninos(engine):
+    with engine.begin() as c:
+        c.execute(text("ALTER TABLE usuarios ADD COLUMN email TEXT"))
+        c.execute(text("ALTER TABLE usuarios ADD COLUMN `CorreoElectrónico` TEXT"))
+        for sql in (
+            # turns 2 months on 2026-12-05 -> reminder window 11-28 .. 12-05 (due today)
+            "INSERT INTO usuarios VALUES (20,'N20','tomas','2026-10-05','3000000020','ACTIVO','Mama@Gmail.com',NULL)",
+            # turns 4 months on 2026-12-20 -> not due yet
+            "INSERT INTO usuarios VALUES (21,'N21','LUCIA','2026-08-20','3000000021','ACTIVO','lucia@hotmail.com',NULL)",
+            # turns 1 year on 2026-12-09 -> due today (7 days before); email only in CorreoElectrónico
+            "INSERT INTO usuarios VALUES (22,'N22','PEDRO','2025-12-09','3000000022','ACTIVO','', 'papa@outlook.com')",
+            # turns 2 months on 2026-12-04 but no valid email
+            "INSERT INTO usuarios VALUES (23,'N23','EVA','2026-10-04','3000000023','ACTIVO','sin-correo',NULL)",
+            # inactive child due today -> excluded
+            "INSERT INTO usuarios VALUES (24,'N24','JUAN','2026-10-05','3000000024','INACTIVO','x@gmail.com',NULL)",
+            # child in asistencial contract only -> excluded
+            "INSERT INTO usuarios VALUES (25,'N25','LEO','2026-10-05','3000000025','ACTIVO','y@gmail.com',NULL)",
+            "INSERT INTO usuariosporcontrato (idContrato, TipoDocumento, NoDocumento) VALUES "
+            "(1125,'RC','N20'),(1118,'RC','N20'),(1125,'RC','N21'),(1125,'RC','N22'),"
+            "(1125,'RC','N23'),(1125,'RC','N24'),(1115,'RC','N25')",
+        ):
+            c.execute(text(sql))
+    return engine
+
+
+class FakeCorreo:
+    def __init__(self, resultados=None):
+        self.enviados = []
+        self._r = list(resultados or [])
+        self._dry = False
+
+    def enviar(self, destino, correo):
+        self.enviados.append((destino, correo))
+        return self._r.pop(0) if self._r else ResultadoCorreo(ok=True, message_id="<m>")
+
+
+def _settings(**kw) -> Settings:
+    data = dict(dry_run=False, brevo_email_api_key="k", email_remitente="vacunas@sism.com.co")
+    data.update(kw)
+    return Settings(_env_file=None, **data)
+
+
+# ---- schedule math -----------------------------------------------------------------
+
+
+def test_schedule_matches_the_sheet_targets():
+    assert [(h.clave, h.meses) for h in ESQUEMA] == [
+        ("2m", 2),
+        ("4m", 4),
+        ("6m", 6),
+        ("7m", 7),
+        ("9m", 9),
+        ("12m", 12),
+        ("18m", 18),
+        ("2a", 24),
+        ("3a", 36),
+        ("4a", 48),
+        ("5a", 60),
+    ]
+    assert {v.nombre for v in HITO["2m"].vacunas} == {
+        "Pentavalente",
+        "Antipolio inactivada (VIP)",
+        "Rotavirus",
+        "Neumococo",
+    }
+
+
+@pytest.mark.parametrize(
+    ("nacimiento", "meses", "esperado"),
+    [
+        (date(2026, 1, 31), 1, date(2026, 2, 28)),
+        (date(2024, 1, 31), 1, date(2024, 2, 29)),
+        (date(2026, 10, 5), 2, date(2026, 12, 5)),
+        (date(2021, 12, 9), 60, date(2026, 12, 9)),
+    ],
+)
+def test_add_months(nacimiento, meses, esperado):
+    assert sumar_meses(nacimiento, meses) == esperado
+
+
+@pytest.mark.parametrize(
+    ("nacimiento", "hoy", "esperado"),
+    [
+        (date(2026, 10, 9), date(2026, 12, 2), ["2m"]),  # exactly 7 days before
+        (date(2026, 10, 10), date(2026, 12, 2), []),  # 8 days before: too early
+        (date(2026, 10, 2), date(2026, 12, 2), ["2m"]),  # milestone day itself (catch-up)
+        (date(2026, 10, 1), date(2026, 12, 2), []),  # milestone already passed
+    ],
+)
+def test_reminder_window_is_7_days_before_until_the_milestone(nacimiento, hoy, esperado):
+    nino = Nino(1, "Ana", nacimiento, "a@b.co")
+    assert [h.clave for h, _ in hitos_pendientes(nino, hoy, 7)] == esperado
+
+
+def test_email_validation_and_fallback():
+    assert correo_valido("", "Papa@Outlook.com ") == "papa@outlook.com"
+    assert correo_valido("sin-correo", None) is None
+
+
+# ---- content -----------------------------------------------------------------------
+
+
+def test_email_is_induced_demand_with_vaccines_benefits_and_address():
+    c = construir_correo("Tomas", HITO["2m"], date(2026, 12, 5))
+    assert c.asunto == "Tomas: sus vacunas de los 2 meses - IPS SISM"
+    for texto in (
+        "IPS SISM",
+        "sábado 5 de diciembre",
+        "2 meses",
+        "Pentavalente",
+        "Rotavirus",
+        "gratuitas",
+        "enfermedades graves",
+        "futuro",
+        "Cra 19 #26B-53",
+        "carnet de vacunación",
+    ):
+        assert texto in c.html, texto
+    assert "Rotavirus (Primera dosis)" in c.texto
+
+
+def test_email_escapes_html_and_handles_missing_name():
+    c = construir_correo("<b>x</b>", HITO["9m"], date(2026, 12, 5))
+    assert "<b>x</b>" not in c.html and "&lt;b&gt;" in c.html
+    assert "su niño o niña" in construir_correo("", HITO["9m"], date(2026, 12, 5)).asunto
+
+
+# ---- selection and job -------------------------------------------------------------
+
+
+def test_selects_only_pym_active_children_with_valid_email(engine_ninos):
+    ninos = {n.id_usuario: n for n in seleccionar_ninos(engine_ninos, [1125, 1124, 1118], HOY)}
+    assert set(ninos) == {1, 20, 21, 22, 23}  # 1 = base fixture child (born 2022, PyM, ACTIVO)
+    assert ninos[20].correo == "mama@gmail.com" and ninos[20].primer_nombre == "Tomas"
+    assert ninos[22].correo == "papa@outlook.com" and ninos[23].correo is None
+
+
+def test_job_sends_due_reminders_once(engine_ninos):
+    correo, registro = FakeCorreo(), RegistroVacunacion(":memory:")
+    r = ejecutar(_settings(), engine_ninos, correo, registro, reloj=lambda: A_LAS_7)
+    assert {(d, c.asunto) for d, c in correo.enviados} == {
+        ("mama@gmail.com", "Tomas: sus vacunas de los 2 meses - IPS SISM"),
+        ("papa@outlook.com", "Pedro: sus vacunas de los 1 año - IPS SISM"),
+    }
+    assert (r.pendientes, r.sin_correo, r.enviados, r.fallidos) == (3, 1, 2, 0)
+    r2 = ejecutar(_settings(), engine_ninos, correo, registro, reloj=lambda: A_LAS_7)
+    assert (r2.ya_enviados, r2.enviados, len(correo.enviados)) == (2, 0, 2)
+
+
+def test_failed_emails_are_retried_next_day(engine_ninos, caplog):
+    registro = RegistroVacunacion(":memory:")
+    fallo = ResultadoCorreo(ok=False, error="invalid_parameter")
+    with caplog.at_level(logging.ERROR):
+        r = ejecutar(
+            _settings(), engine_ninos, FakeCorreo([fallo, fallo]), registro, reloj=lambda: A_LAS_7
+        )
+    assert r.fallidos == 2 and "ALERT" in caplog.text
+    assert (
+        ejecutar(_settings(), engine_ninos, FakeCorreo(), registro, reloj=lambda: A_LAS_7).enviados
+        == 2
+    )
+
+
+def test_dry_run_sends_and_records_nothing(engine_ninos):
+    registro = RegistroVacunacion(":memory:")
+    cliente = ClienteCorreoBrevo(_settings(dry_run=True, brevo_email_api_key=None))
+    r = ejecutar(_settings(dry_run=True), engine_ninos, cliente, registro, reloj=lambda: A_LAS_7)
+    assert r.enviados == 0 and sum(r.por_hito.values()) == 2
+    assert not registro.enviado(20, "2m")
+
+
+def test_logs_have_no_email_or_child_name(engine_ninos, caplog):
+    with caplog.at_level(logging.DEBUG):
+        ejecutar(
+            _settings(),
+            engine_ninos,
+            FakeCorreo(),
+            RegistroVacunacion(":memory:"),
+            reloj=lambda: A_LAS_7,
+        )
+    assert "mama@gmail.com" not in caplog.text and "Tomas" not in caplog.text
+
+
+# ---- Brevo email client ------------------------------------------------------------
+
+
+@respx.mock
+def test_brevo_email_payload():
+    ruta = respx.post(BREVO_EMAIL_URL).mock(
+        return_value=httpx.Response(201, json={"messageId": "<x>"})
+    )
+    cliente = ClienteCorreoBrevo(_settings(), http_client=httpx.Client(), espera=wait_none())
+    r = cliente.enviar("mama@gmail.com", construir_correo("Tomas", HITO["2m"], date(2026, 12, 5)))
+    assert r.ok and r.message_id == "<x>"
+    body = json.loads(ruta.calls.last.request.content)
+    assert body["sender"] == {"name": "IPS SISM - Vacunación", "email": "vacunas@sism.com.co"}
+    assert body["to"] == [{"email": "mama@gmail.com"}] and body["tags"] == ["vacunacion"]
+    assert ruta.calls.last.request.headers["api-key"] == "k"
+
+
+@respx.mock
+def test_brevo_email_retries_transient_and_not_permanent():
+    ruta = respx.post(BREVO_EMAIL_URL).mock(
+        side_effect=[httpx.Response(503), httpx.Response(201, json={})]
+    )
+    cliente = ClienteCorreoBrevo(_settings(), http_client=httpx.Client(), espera=wait_none())
+    correo = construir_correo("A", HITO["9m"], date(2026, 12, 5))
+    assert cliente.enviar("a@b.co", correo).ok and ruta.call_count == 2
+    respx.post(BREVO_EMAIL_URL).mock(
+        return_value=httpx.Response(400, json={"code": "invalid_parameter"})
+    )
+    r = cliente.enviar("a@b.co", correo)
+    assert not r.ok and r.error == "invalid_parameter"
+
+
+def test_missing_email_settings_fail_outside_dry_run():
+    with pytest.raises(CorreoConfigError):
+        ClienteCorreoBrevo(_settings(email_remitente=None))

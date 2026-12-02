@@ -27,6 +27,13 @@ class Settings(BaseSettings):
     timezone: str = "America/Bogota"
     registro_path: str = "data/registro_sms.sqlite3"
 
+    # Vaccination reminder emails (Brevo transactional email key, not the SMS key)
+    brevo_email_api_key: SecretStr | None = None
+    email_remitente: str | None = None  # sender verified in Brevo, e.g. dcastano@sism.com.co
+    email_remitente_nombre: str = Field(default="IPS SISM - Vacunación", max_length=70)
+    dias_anticipacion: int = Field(default=7, ge=0)
+    vacunacion_hora: str = Field(default="07:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
     dry_run: bool = True
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
