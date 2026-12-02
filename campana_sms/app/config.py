@@ -18,8 +18,22 @@ class Settings(BaseSettings):
 
     atenciones_database_url: SecretStr | None = None
 
+    # Valoración integral campaign
+    contratos_pym: str = "1125,1124,1118"  # COOSALUD CONT PYM, COSSALUD PYM, FOMAG PYP
+    vi_meses: int = Field(default=12, gt=0)  # valoración integral considered current for N months
+    reenvio_dias: int = Field(default=90, gt=0)  # never SMS the same patient again within N days
+    hora_inicio: int = Field(default=8, ge=0, le=23)  # send window, Bogota local hour
+    hora_fin: int = Field(default=20, ge=1, le=24)
+    limite_por_ejecucion: int = Field(default=200, gt=0)
+    timezone: str = "America/Bogota"
+    registro_path: str = "data/registro_sms.sqlite3"
+
     dry_run: bool = True
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    @property
+    def ids_contratos(self) -> list[int]:
+        return [int(x) for x in self.contratos_pym.split(",") if x.strip()]
 
 
 @lru_cache
