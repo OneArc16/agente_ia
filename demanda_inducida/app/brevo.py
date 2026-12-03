@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import dataclass
+from datetime import date
 
 import httpx
 from tenacity import (
@@ -19,6 +20,7 @@ from app.mensajes import Correo
 logger = logging.getLogger(__name__)
 
 BREVO_EMAIL_URL = "https://api.brevo.com/v3/smtp/email"
+BREVO_EVENTS_URL = "https://api.brevo.com/v3/smtp/statistics/events"
 TAG = "demanda-inducida"
 
 
@@ -106,3 +108,35 @@ class ClienteBrevo:
         except (ValueError, AttributeError):
             message_id = None
         return ResultadoCorreo(ok=True, http_status=r.status_code, message_id=message_id)
+
+    def eventos(self, message_id: str, desde: date, hasta: date) -> set[str] | None:
+        """Event names Brevo recorded for one message (opened, clicks, delivered, ...).
+
+        None when they cannot be read (no API key, HTTP or network error): callers must treat
+        that as "unknown", never as "opened".
+        """
+        if not self._s.brevo_email_api_key:
+            return None
+        try:
+            r = self._http.get(
+                BREVO_EVENTS_URL,
+                params={
+                    "messageId": message_id,
+                    "startDate": desde.isoformat(),
+                    "endDate": hasta.isoformat(),
+                    "limit": 100,
+                },
+                headers={
+                    "api-key": self._s.brevo_email_api_key.get_secret_value(),
+                    "accept": "application/json",
+                },
+            )
+        except httpx.TransportError:
+            return None
+        if not r.is_success:
+            logger.warning("brevo events unavailable: %s", _codigo(r))
+            return None
+        try:
+            return {e.get("event") for e in r.json().get("events") or [] if e.get("event")}
+        except (ValueError, AttributeError):
+            return None

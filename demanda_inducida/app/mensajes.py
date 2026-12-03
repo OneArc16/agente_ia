@@ -1,4 +1,8 @@
-"""Induced-demand email per life course with a WhatsApp booking button ("Dar click aquí")."""
+"""Induced-demand email per life course with a WhatsApp booking button ("Dar click aquí").
+
+Three steps per year with different wording (invitation, reminder, last notice) and a family
+version when several patients share one email address.
+"""
 
 import html
 from dataclasses import dataclass
@@ -99,6 +103,42 @@ PLANTILLAS: dict[str, Plantilla] = {
 _INFANTILES = {"primera_infancia", "infancia"}
 ASUNTO_SIN_NOMBRE = "Su Valoración Integral de Salud del año en IPS SISM"
 
+# Step 2 (reminder) and 3 (last notice): subject and opening line by pronoun group.
+_ASUNTO_PASO = {
+    2: (
+        "Recordatorio: la Valoración Integral de {nombre} sigue pendiente",
+        "Recordatorio: su Valoración Integral de Salud del año sigue pendiente",
+    ),
+    3: (
+        "Último aviso del año: Valoración Integral de {nombre}",
+        "Último aviso del año: su Valoración Integral de Salud",
+    ),
+}
+_APERTURA_PASO = {
+    2: {
+        "familia": "Hace unas semanas les invitamos a la Valoración Integral de Salud de {quien} y aún está pendiente. Todavía están a tiempo.",
+        "tu": "Hace unas semanas te invitamos a tu Valoración Integral de Salud de este año y aún está pendiente. ¡Todavía estás a tiempo!",
+        "usted": "Hace unas semanas le invitamos a su Valoración Integral de Salud de este año y aún está pendiente. Todavía está a tiempo.",
+    },
+    3: {
+        "familia": "Este es nuestro último recordatorio del año sobre la Valoración Integral de {quien}. No volveremos a escribirles por este tema.",
+        "tu": "Este es nuestro último recordatorio del año sobre tu Valoración Integral. No volveremos a escribirte por este tema.",
+        "usted": "Este es nuestro último recordatorio del año sobre su Valoración Integral. No volveremos a escribirle por este tema.",
+    },
+}
+_CUERPO_FAMILIA = (
+    "En la Valoración Integral revisamos el crecimiento y desarrollo de los niños, la salud de "
+    "jóvenes y adultos, y los factores de riesgo de los mayores, con recomendaciones para cada "
+    "etapa de la vida. Pueden agendar a todos en un solo mensaje."
+)
+_LLAMADO_FAMILIA = "Agenden sus citas con AdrianaBOT, nuestro asistente virtual disponible 24/7:"
+_CONFIANZA_FAMILIA = (
+    "Les escribimos porque IPS SISM es la IPS de atención primaria en salud de su familia, "
+    "asignada por su asegurador, {aseg}."
+)
+_PREFIJO_FAMILIA = {1: "", 2: "Recordatorio: ", 3: "Último aviso del año: "}
+TEXTO_BAJA = "No deseo recibir más invitaciones"
+
 
 @dataclass(frozen=True)
 class Correo:
@@ -120,37 +160,35 @@ def _banner(url: str | None, alt: str) -> str:
     )
 
 
-def construir_correo(
-    curso: str,
-    nombre: str,
+def lista_nombres(nombres: list[str]) -> str:
+    """['Ana', 'Luis', 'Eva'] -> 'Ana, Luis y Eva'."""
+    return nombres[0] if len(nombres) == 1 else ", ".join(nombres[:-1]) + " y " + nombres[-1]
+
+
+def _armar(
+    asunto: str,
+    saludo: str,
+    parrafos: list[str],
+    llamado: str,
     numero_whatsapp: str,
     texto_whatsapp: str,
-    cabecera_url: str | None = None,
-    pie_url: str | None = None,
-    eps: str | None = None,
-    enlace_reporte: str | None = None,
+    confianza: str,
+    pregunta: str,
+    cabecera_url: str | None,
+    pie_url: str | None,
+    enlace_reporte: str | None,
+    enlace_baja: str | None,
 ) -> Correo:
-    p = PLANTILLAS[curso]
     e = html.escape
-    if nombre:
-        asunto = p.asunto.format(nombre=nombre)
-        saludo = p.saludo.format(nombre=nombre)
-    else:  # no first name on file: neutral subject and greeting
-        asunto = ASUNTO_SIN_NOMBRE
-        saludo = "Hola, familia:" if curso in _INFANTILES else "Hola:"
     enlace = enlace_whatsapp(numero_whatsapp, texto_whatsapp)
-    # Wrong-recipient question names the patient so the reader can tell at a glance
-    pregunta = f"¿No conoce a {nombre}?" if nombre else "¿Este correo no es para usted?"
-    aseg = NOMBRE_ASEGURADOR.get(eps or "")
-    quien = nombre or "su niño o niña"
-    confianza = _CONFIANZA[p.confianza].format(quien=quien, aseg=aseg) if aseg else ""
+    bloques = "\n".join(f"<p>{e(t)}</p>" for t in parrafos)
     cuerpo = f"""<div style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;color:#1f2933;max-width:600px">
 {_banner(cabecera_url, "IPS SISM - Su salud en buenas manos")}
 <div style="padding:0 10px">
 <p>{e(saludo)}</p>
 {f'<p style="background:#eef4fb;border-left:4px solid #1f4e78;padding:8px 12px">{e(confianza)}</p>' if confianza else ""}
-<p>{e(p.cuerpo)}</p>
-<p><b>{e(p.llamado)}</b></p>
+{bloques}
+<p><b>{e(llamado)}</b></p>
 <table role="presentation" cellspacing="0" cellpadding="0" style="margin:6px 0 18px"><tr>
 <td style="border-radius:8px;background:#25D366">
 <a href="{e(enlace, quote=True)}" target="_blank"
@@ -162,14 +200,15 @@ Dar click aquí</a></td></tr></table>
 <b>Horario de atención en nuestra sede:</b> {e(HORARIO_SEDE)}</p>
 {f'<div style="margin:18px 0;padding:12px 14px;border:1px solid #f3c2c8;background:#fff5f6;border-radius:8px;font-size:14px">{e(pregunta)} <a href="{e(enlace_reporte, quote=True)}" style="color:#c8102e;font-weight:bold">Dé clic aquí</a> para cancelar el envío de las próximas invitaciones a este correo.</div>' if enlace_reporte else ""}
 <p style="color:#9aa5b1;font-size:12px">IPS SISM · Ruta de Promoción y Mantenimiento de la Salud.
-Este correo se envía a nuestros afiliados para invitarlos a su Valoración Integral de Salud del año.</p>
+Este correo se envía a nuestros afiliados para invitarlos a su Valoración Integral de Salud del año.{f' <a href="{e(enlace_baja, quote=True)}" style="color:#7b8794">{TEXTO_BAJA}</a>.' if enlace_baja else ""}</p>
 </div>
 {_banner(pie_url, "IPS SISM - Cra 19 #26B-53, Los Naranjos")}
 </div>"""
     texto = (
         f"{saludo}\n\n"
         + (f"{confianza}\n\n" if confianza else "")
-        + f"{p.cuerpo}\n\n{p.llamado}\n{enlace}\n\n"
+        + "\n\n".join(parrafos)
+        + f"\n\n{llamado}\n{enlace}\n\n"
         f"WhatsApp (AdrianaBOT, 24/7): +{numero_whatsapp}\nIPS SISM: {DIRECCION}\n"
         f"Horario de atención en nuestra sede: {HORARIO_SEDE}"
         + (
@@ -177,5 +216,104 @@ Este correo se envía a nuestros afiliados para invitarlos a su Valoración Inte
             if enlace_reporte
             else ""
         )
+        + (f"\n\n{TEXTO_BAJA}: {enlace_baja}" if enlace_baja else "")
     )
     return Correo(asunto, cuerpo, texto)
+
+
+def construir_correo(
+    curso: str,
+    nombre: str,
+    numero_whatsapp: str,
+    texto_whatsapp: str,
+    cabecera_url: str | None = None,
+    pie_url: str | None = None,
+    eps: str | None = None,
+    enlace_reporte: str | None = None,
+    paso: int = 1,
+    enlace_baja: str | None = None,
+) -> Correo:
+    p = PLANTILLAS[curso]
+    if nombre:
+        saludo = p.saludo.format(nombre=nombre)
+    else:  # no first name on file: neutral subject and greeting
+        saludo = "Hola, familia:" if curso in _INFANTILES else "Hola:"
+    if paso == 1:
+        asunto = p.asunto.format(nombre=nombre) if nombre else ASUNTO_SIN_NOMBRE
+    else:
+        con_nombre, sin_nombre = _ASUNTO_PASO[paso]
+        asunto = con_nombre.format(nombre=nombre) if nombre else sin_nombre
+    # Wrong-recipient question names the patient so the reader can tell at a glance
+    pregunta = f"¿No conoce a {nombre}?" if nombre else "¿Este correo no es para usted?"
+    aseg = NOMBRE_ASEGURADOR.get(eps or "")
+    quien = nombre or "su niño o niña"
+    confianza = _CONFIANZA[p.confianza].format(quien=quien, aseg=aseg) if aseg else ""
+    parrafos = [p.cuerpo]
+    if paso > 1:
+        parrafos.insert(0, _APERTURA_PASO[paso][p.confianza].format(quien=quien))
+    return _armar(
+        asunto,
+        saludo,
+        parrafos,
+        p.llamado,
+        numero_whatsapp,
+        texto_whatsapp,
+        confianza,
+        pregunta,
+        cabecera_url,
+        pie_url,
+        enlace_reporte,
+        enlace_baja,
+    )
+
+
+def construir_correo_familia(
+    miembros: list,
+    numero_whatsapp: str,
+    texto_whatsapp: str,
+    cabecera_url: str | None = None,
+    pie_url: str | None = None,
+    enlace_reporte: str | None = None,
+    paso: int = 1,
+    enlace_baja: str | None = None,
+) -> Correo:
+    """One email for several patients sharing an address (objects with nombre/apellido/eps)."""
+    apellidos = {m.apellido for m in miembros}
+    comun = apellidos.pop() if len(apellidos) == 1 and "" not in apellidos else ""
+    if comun:  # "familia Perez: Ana y Lucia"
+        nombres = [m.nombre.removesuffix(comun).strip() or m.nombre for m in miembros]
+        saludo = f"Hola, familia {comun}:"
+        asunto = (
+            f"Familia {comun}: {lista_nombres(nombres)} tienen pendiente su Valoración Integral"
+        )
+    else:
+        nombres = [m.nombre for m in miembros]
+        saludo = "Hola:"
+        asunto = (
+            f"{len(miembros)} integrantes de su familia tienen pendiente su Valoración Integral"
+        )
+    quien = lista_nombres(nombres)
+    asunto = _PREFIJO_FAMILIA[paso] + asunto
+    parrafos = [
+        f"{quien} tienen pendiente su Valoración Integral de Salud de este año.",
+        _CUERPO_FAMILIA,
+    ]
+    if paso > 1:
+        parrafos.insert(0, _APERTURA_PASO[paso]["familia"].format(quien=quien))
+    epss = {m.eps for m in miembros}
+    aseg = NOMBRE_ASEGURADOR.get(epss.pop()) if len(epss) == 1 else None
+    confianza = _CONFIANZA_FAMILIA.format(aseg=aseg) if aseg else ""
+    return _armar(
+        asunto,
+        saludo,
+        parrafos,
+        _LLAMADO_FAMILIA,
+        numero_whatsapp,
+        texto_whatsapp,
+        confianza,
+        f"¿No conoce a {quien}?",
+        cabecera_url,
+        pie_url,
+        enlace_reporte,
+        enlace_baja,
+    )

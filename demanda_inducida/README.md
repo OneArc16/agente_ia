@@ -8,10 +8,16 @@ Envía un correo personalizado según el **curso de vida** a los pacientes **cap
 | Ya tiene valoración | `consultas` `890201` + finalidad `11` desde el 1 de enero del año en curso (`consultas` → `factura` → paciente) |
 | Correo | `usuarios.email`, si no es válido `usuarios.CorreoElectrónico` |
 | Curso de vida | Res. 3280: 0-5, 6-11, 12-17, 18-28, 29-59, 60+ (asunto, saludo y texto propios; tú para jóvenes, usted para adultos y mayores; a la familia en la infancia) |
-| Ritmo | `LIMITE_POR_EJECUCION` (150) por día hábil a las `HORA_ENVIO` (09:00); festivos de Colombia excluidos |
-| Sin repetir | Nadie recibe otro correo antes de `REENVIO_DIAS` (90) días |
+| Ya tiene cita | cita `890201` en estado `Asignada` desde hoy en `agenda`: no se le escribe |
+| Un correo por dirección | Pacientes con el mismo correo reciben **un solo correo familiar** ("Hola, familia Pérez: Ana y Luis tienen pendiente…") |
+| Secuencia | Máximo `MAX_PASOS` (3) correos por paciente al año, separados `DIAS_ENTRE_PASOS` (30) días: invitación, recordatorio, último aviso (textos distintos). El último aviso solo sale si se abrió alguno de los anteriores (eventos de Brevo); si no, conviene llamada o SMS |
+| Mes de cumpleaños | La primera invitación sale en el mes de cumpleaños; los cumpleaños ya pasados del año se ponen al día. Los demás integrantes de la familia van en el mismo correo |
+| Tope entre campañas | Ninguna dirección recibe este correo si ya recibió **cualquier** correo de IPS SISM en los últimos `DIAS_TOPE_SEMANAL` (7) días (vacunación tiene prioridad) |
+| Volumen según agenda | Correos del día = mín(`LIMITE_POR_EJECUCION`, `FACTOR_CUPOS` (2,5) × cupos libres `890201` de los próximos `DIAS_CUPOS` (14) días ÷ días hábiles de esa ventana). Orden: recordatorios, cumpleañeros del mes, puesta al día |
+| Bajas y avisos | Pie con *"No deseo recibir más invitaciones"* (Ley 1581) y *"¿No conoce a…?"*: ambos detienen los envíos a **toda la dirección** |
+| Ritmo | Días hábiles a las `HORA_ENVIO` (09:00); festivos de Colombia excluidos |
 
-La base se abre en solo lectura. Los logs no muestran correos ni nombres. El registro local (`data/registro_demanda.sqlite3`) guarda solo id del paciente, curso de vida, EPS y resultado. Los correos llevan la etiqueta `demanda-inducida` en Brevo (Transaccional → Email → Registros).
+La base se abre en solo lectura. Los logs no muestran correos ni nombres. El registro local (`data/registro_demanda.sqlite3`) guarda solo id del paciente, curso de vida, EPS, paso de la secuencia, id del mensaje de Brevo y resultado (un correo familiar deja una fila por paciente). Los correos llevan la etiqueta `demanda-inducida` en Brevo (Transaccional → Email → Registros).
 
 ```bash
 cp .env.example .env && chmod 600 .env

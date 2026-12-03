@@ -4,8 +4,15 @@
     python -m app.job --once --limite 20
     python -m app.job                   # scheduler: business days at HORA_ENVIO (Bogota)
 
-Each run emails up to LIMITE_POR_EJECUCION patients (to stay within the Brevo plan) and never
-emails the same patient again within REENVIO_DIAS days. Colombian holidays are skipped.
+Anti-fatigue rules (see odd/tasks/demanda-anti-fatiga.md):
+- one email per address: patients sharing an email get a single family email;
+- at most MAX_PASOS emails per patient per calendar year, DIAS_ENTRE_PASOS apart (invitation,
+  reminder, last notice); the last notice only goes if an earlier email was opened;
+- stop on valoración integral, scheduled 890201 appointment, wrong-recipient report, opt-out;
+- first invitation in the birthday month (birthdays already past this year catch up);
+- no email to an address that got any IPS SISM email in the last DIAS_TOPE_SEMANAL days;
+- daily volume = min(LIMITE_POR_EJECUCION, FACTOR_CUPOS x free 890201 slots per business day).
+Colombian holidays are skipped.
 """
 
 import argparse
@@ -16,37 +23,59 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import holidays
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 from notificaciones.cliente import Notificaciones
+from notificaciones.tokens import hash_email
 
 from app.brevo import ClienteBrevo
 from app.config import Settings, get_settings
 from app.db import make_engine_solo_lectura
-from app.mensajes import construir_correo
-from app.pacientes import seleccionar
-from app.registro import Registro
+from app.mensajes import construir_correo, construir_correo_familia
+from app.pacientes import Paciente, cupos_libres, seleccionar
+from app.registro import Historial, Registro
 
 logger = logging.getLogger(__name__)
 _ERRORES_DE_CUENTA = {"unauthorized", "permission_denied", "not_enough_credits"}
+
+
+_EVENTOS_DE_APERTURA = {"opened", "clicks", "unique_opened", "uniqueOpened"}
+ORIGEN = "di"
 
 
 @dataclass
 class Resumen:
     capitados: int = 0
     con_valoracion: int = 0
+    con_cita: int = 0  # scheduled general medicine appointment
     sin_correo: int = 0
-    ya_contactados: int = 0
-    suprimidos: int = 0  # reported as wrong recipient
-    pendientes: int = 0
-    enviados: int = 0
+    completos: int = 0  # already got MAX_PASOS emails this year
+    en_espera: int = 0  # last email less than DIAS_ENTRE_PASOS days ago
+    sin_apertura: int = 0  # last notice skipped: no earlier email opened (call/SMS instead)
+    suprimidos: int = 0  # addresses reported as wrong recipient
+    bajas: int = 0  # addresses that opted out
+    tope_semanal: int = 0  # addresses emailed by any campaign in the last days
+    direcciones: int = 0  # addresses with someone due today
+    cupos_libres: int | None = None
+    limite: int = 0
+    enviados: int = 0  # emails (addresses)
+    pacientes_incluidos: int = 0
     fallidos: int = 0
     por_curso: Counter = field(default_factory=Counter)
     por_eps: Counter = field(default_factory=Counter)
+    por_paso: Counter = field(default_factory=Counter)
+
+
+@dataclass(frozen=True)
+class _Candidato:
+    paciente: Paciente
+    paso: int
+    prioridad: int | None  # 0 follow-up, 1 birthday month, 2 catch-up; None = not due today
+    historial: Historial | None
 
 
 def notificaciones_de(settings: Settings) -> Notificaciones:
@@ -62,6 +91,47 @@ def es_habil(dia) -> bool:
     return dia.weekday() < 5 and dia not in holidays.country_holidays("CO", years=dia.year)
 
 
+def limite_por_cupos(cupos: int, dias_habiles: int, factor: float) -> int:
+    """Emails per day so that invitations stay proportional to the free agenda."""
+    if dias_habiles <= 0:
+        return 0
+    return int(factor * cupos / dias_habiles)
+
+
+def _prioridad(paso: int, nacimiento: date | None, hoy: date) -> int | None:
+    if paso > 1:
+        return 0
+    mes = nacimiento.month if nacimiento else 1
+    if mes == hoy.month:
+        return 1
+    return 2 if mes < hoy.month else None
+
+
+def _candidatos(sel, historial, hoy, settings, r: Resumen) -> list[_Candidato]:
+    salida = []
+    for p in sel.pacientes:
+        h = historial.get(p.id_usuario)
+        pasos = h.pasos if h else 0
+        if pasos >= settings.max_pasos:
+            r.completos += 1
+            continue
+        if h and (hoy - h.ultimo.date()).days < settings.dias_entre_pasos:
+            r.en_espera += 1
+            continue
+        paso = pasos + 1
+        salida.append(_Candidato(p, paso, _prioridad(paso, p.nacimiento, hoy), h))
+    return salida
+
+
+def _abrio_alguno(cliente, h: Historial | None, hoy: date) -> bool:
+    for message_id, enviado in h.mensajes if h else ():
+        desde = enviado.date()
+        eventos = cliente.eventos(message_id, desde, min(hoy, desde + timedelta(days=89)))
+        if eventos and eventos & _EVENTOS_DE_APERTURA:
+            return True
+    return False
+
+
 def ejecutar(
     settings: Settings,
     engine,
@@ -74,45 +144,106 @@ def ejecutar(
     ahora = reloj()
     hoy = ahora.astimezone(ZoneInfo(settings.timezone)).date()
     sel = seleccionar(engine, settings.ids_contratos, hoy)
-    bloqueados = registro.bloqueados(ahora, settings.reenvio_dias)
     notif = notificaciones_de(settings)
-    no_bloqueados = [p for p in sel.pacientes if p.id_usuario not in bloqueados]
-    pendientes = [p for p in no_bloqueados if not notif.suprimido(p.id_usuario, p.correo)]
     r = Resumen(
         capitados=sel.capitados,
         con_valoracion=sel.con_valoracion,
+        con_cita=sel.con_cita,
         sin_correo=sel.sin_correo,
-        ya_contactados=len(sel.pacientes) - len(no_bloqueados),
-        suprimidos=len(no_bloqueados) - len(pendientes),
-        pendientes=len(pendientes),
     )
-    for p in pendientes[:limite]:
-        correo = construir_correo(
-            p.curso,
-            p.nombre,
-            settings.whatsapp_numero,
-            settings.whatsapp_texto,
-            settings.banner("cabecera", p.curso),
-            settings.banner("pie", p.curso),
-            eps=p.eps,
-            enlace_reporte=notif.enlace(p.id_usuario, p.correo, "di"),
-        )
-        resultado = cliente.enviar(p.correo, correo)
-        r.por_curso[p.curso] += 1
-        r.por_eps[p.eps] += 1
-        if resultado.dry_run:
+    if settings.factor_cupos > 0:
+        r.cupos_libres = cupos_libres(engine, hoy, settings.dias_cupos)
+        habiles = sum(es_habil(hoy + timedelta(days=d)) for d in range(settings.dias_cupos))
+        limite = min(limite, limite_por_cupos(r.cupos_libres, habiles, settings.factor_cupos))
+    r.limite = limite
+
+    por_correo: dict[str, list[_Candidato]] = {}
+    for c in _candidatos(sel, registro.historial(hoy.year), hoy, settings, r):
+        por_correo.setdefault(c.paciente.correo, []).append(c)
+    contactados = (
+        notif.contactados_desde(ahora - timedelta(days=settings.dias_tope_semanal))
+        if settings.dias_tope_semanal
+        else set()
+    )
+    familias = []
+    for correo, grupo in por_correo.items():
+        prioridades = [c.prioridad for c in grupo if c.prioridad is not None]
+        if not prioridades:
+            continue  # nobody due today at this address
+        if notif.correo_reportado(correo):
+            r.suprimidos += 1
+        elif notif.dado_de_baja(correo, ORIGEN):
+            r.bajas += 1
+        elif hash_email(correo) in contactados:
+            r.tope_semanal += 1
+        else:
+            familias.append((min(prioridades), min(c.paciente.id_usuario for c in grupo), grupo))
+    familias.sort(key=lambda f: f[:2])
+    r.direcciones = len(familias)
+
+    intentos = 0
+    for _, _, grupo in familias:
+        if intentos >= limite:
+            break
+        miembros = []
+        for c in grupo:
+            if c.paso >= 3 and not _abrio_alguno(cliente, c.historial, hoy):
+                r.sin_apertura += 1
+                continue
+            miembros.append(c)
+        if not miembros:
             continue
-        registro.registrar(
-            p.id_usuario,
-            p.curso,
-            p.eps,
-            reloj(),
-            resultado.ok,
-            resultado.message_id,
-            resultado.error,
+        primero = miembros[0].paciente
+        paso = min(c.paso for c in miembros)
+        enlaces = dict(
+            enlace_reporte=notif.enlace(primero.id_usuario, primero.correo, ORIGEN),
+            enlace_baja=notif.enlace_baja(primero.id_usuario, primero.correo, ORIGEN),
+            paso=paso,
         )
+        if len(miembros) == 1:
+            correo = construir_correo(
+                primero.curso,
+                primero.nombre,
+                settings.whatsapp_numero,
+                settings.whatsapp_texto,
+                settings.banner("cabecera", primero.curso),
+                settings.banner("pie", primero.curso),
+                eps=primero.eps,
+                **enlaces,
+            )
+        else:
+            correo = construir_correo_familia(
+                [c.paciente for c in miembros],
+                settings.whatsapp_numero,
+                settings.whatsapp_texto,
+                settings.img_cabecera_url,
+                settings.img_pie_url,
+                **enlaces,
+            )
+        resultado = cliente.enviar(primero.correo, correo)
+        intentos += 1
+        r.por_paso[paso] += 1
+        for c in miembros:
+            r.por_curso[c.paciente.curso] += 1
+            r.por_eps[c.paciente.eps] += 1
+        r.pacientes_incluidos += len(miembros)
+        if resultado.dry_run:
+            continue  # nothing is sent or recorded
+        cuando = reloj()
+        for c in miembros:
+            registro.registrar(
+                c.paciente.id_usuario,
+                c.paciente.curso,
+                c.paciente.eps,
+                cuando,
+                resultado.ok,
+                resultado.message_id,
+                resultado.error,
+                paso=c.paso,
+            )
         if resultado.ok:
             r.enviados += 1
+            notif.registrar_contacto(primero.correo, ORIGEN, cuando)
         else:
             r.fallidos += 1
             if resultado.error in _ERRORES_DE_CUENTA:
@@ -120,18 +251,28 @@ def ejecutar(
                 break
         time.sleep(pausa)
     logger.info(
-        "induced demand run dry_run=%s capitados=%d con_valoracion=%d sin_correo=%d "
-        "ya_contactados=%d suprimidos=%d pendientes=%d enviados=%d fallidos=%d "
-        "por_curso=%s por_eps=%s",
+        "induced demand run dry_run=%s capitados=%d con_valoracion=%d con_cita=%d "
+        "sin_correo=%d completos=%d en_espera=%d sin_apertura=%d suprimidos=%d bajas=%d "
+        "tope_semanal=%d direcciones=%d cupos_libres=%s limite=%d enviados=%d "
+        "pacientes_incluidos=%d fallidos=%d por_paso=%s por_curso=%s por_eps=%s",
         settings.dry_run,
         r.capitados,
         r.con_valoracion,
+        r.con_cita,
         r.sin_correo,
-        r.ya_contactados,
+        r.completos,
+        r.en_espera,
+        r.sin_apertura,
         r.suprimidos,
-        r.pendientes,
+        r.bajas,
+        r.tope_semanal,
+        r.direcciones,
+        r.cupos_libres,
+        r.limite,
         r.enviados,
+        r.pacientes_incluidos,
         r.fallidos,
+        dict(r.por_paso),
         dict(r.por_curso),
         dict(r.por_eps),
     )

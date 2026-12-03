@@ -1,4 +1,5 @@
-"""Patients to invite: PyM capitated + ACTIVO, with email, without a valoración integral this year.
+"""Patients to invite: PyM capitated + ACTIVO, with email, without a valoración integral this year
+and without a scheduled general medicine (890201) appointment.
 
 Valoración integral = consultas.Codigo_Tipo_consulta '890201' AND Finalidad_consulta '11',
 linked consultas.No_interno -> factura.No_interno -> factura.IdUsuario. Read-only, portable SQL.
@@ -6,7 +7,7 @@ linked consultas.No_interno -> factura.No_interno -> factura.IdUsuario. Read-onl
 
 import re
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import Engine, bindparam, text
 
@@ -35,6 +36,23 @@ _SQL_CON_VALORACION = text(
     """
 )
 
+# Scheduled (not yet attended) general medicine appointment from today on: stop inviting.
+_SQL_CON_CITA = text(
+    """
+    SELECT DISTINCT idusuario FROM agenda
+    WHERE TipoCita = '890201' AND Estado = 'Asignada' AND fecha_cita >= :hoy
+    """
+)
+
+# Free general medicine slots in a date window (capacity-based daily volume).
+_SQL_CUPOS_LIBRES = text(
+    """
+    SELECT COUNT(*) FROM agenda
+    WHERE TipoCita = '890201' AND Estado = 'Sin asignar'
+      AND fecha_cita >= :desde AND fecha_cita < :hasta
+    """
+)
+
 # Resolución 3280 de 2018 life courses (age in completed years).
 CURSOS = (
     (5, "primera_infancia"),
@@ -53,6 +71,8 @@ class Paciente:
     curso: str
     correo: str
     eps: str
+    apellido: str = ""  # first surname, capitalized (family greeting)
+    nacimiento: date | None = None  # birthday month schedules the first invitation
 
 
 @dataclass(frozen=True)
@@ -61,6 +81,7 @@ class Seleccion:
     capitados: int
     con_valoracion: int
     sin_correo: int
+    con_cita: int = 0
 
 
 def edad(nacimiento: date, hoy: date) -> int:
@@ -107,9 +128,14 @@ def seleccionar(engine: Engine, contratos: list[int], hoy: date) -> Seleccion:
     with engine.connect() as conn:
         filas = conn.execute(_SQL_CAPITADOS, {"contratos": contratos}).mappings().all()
         con_vi = set(conn.execute(_SQL_CON_VALORACION, {"desde": desde}).scalars())
+        con_cita = {
+            int(x)
+            for x in conn.execute(_SQL_CON_CITA, {"hoy": hoy}).scalars()
+            if str(x or "").strip().isdigit()
+        }
     pacientes: list[Paciente] = []
     vistos: set[int] = set()
-    n_vi = n_sin_correo = 0
+    n_vi = n_sin_correo = n_cita = 0
     for f in filas:
         id_usuario = int(f["IdUsuario"])
         if id_usuario in vistos:
@@ -117,6 +143,9 @@ def seleccionar(engine: Engine, contratos: list[int], hoy: date) -> Seleccion:
         vistos.add(id_usuario)
         if id_usuario in con_vi:
             n_vi += 1
+            continue
+        if id_usuario in con_cita:
+            n_cita += 1
             continue
         nacimiento = _fecha(f["Fecha_nacimient"])
         curso = curso_de_vida(nacimiento, hoy) if nacimiento and nacimiento <= hoy else None
@@ -131,6 +160,19 @@ def seleccionar(engine: Engine, contratos: list[int], hoy: date) -> Seleccion:
                 curso=curso,
                 correo=correo,
                 eps=nombre_eps(f["eps"]),
+                apellido=nombre_corto(None, f["Primer_apellido"]),
+                nacimiento=nacimiento,
             )
         )
-    return Seleccion(pacientes, len(vistos), n_vi, n_sin_correo)
+    return Seleccion(pacientes, len(vistos), n_vi, n_sin_correo, n_cita)
+
+
+def cupos_libres(engine: Engine, hoy: date, dias: int) -> int:
+    """Free 890201 slots from today through the next ``dias`` days (today included)."""
+    with engine.connect() as conn:
+        return int(
+            conn.execute(
+                _SQL_CUPOS_LIBRES, {"desde": hoy, "hasta": hoy + timedelta(days=dias)}
+            ).scalar()
+            or 0
+        )

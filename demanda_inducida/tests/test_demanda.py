@@ -32,7 +32,9 @@ class FakeCliente:
 
 
 def _settings(**kw) -> Settings:
-    data = dict(dry_run=False, brevo_email_api_key="k", email_remitente="pym@sism.com.co")
+    data = dict(
+        dry_run=False, brevo_email_api_key="k", email_remitente="pym@sism.com.co", factor_cupos=0
+    )
     data.update(kw)
     return Settings(_env_file=None, **data)
 
@@ -138,19 +140,19 @@ def test_banners_and_escaping():
 def test_run_sends_personalized_emails_and_records_them(engine):
     cliente, reg = FakeCliente(), Registro(":memory:")
     r = _correr(engine, cliente, reg)
-    assert (r.pendientes, r.enviados, r.fallidos) == (3, 3, 0)
+    assert (r.direcciones, r.enviados, r.fallidos) == (3, 3, 0)
     asuntos = {d: c.asunto for d, c in cliente.enviados}
     assert asuntos["fam@gmail.com"] == "Ana Perez merece crecer sano: agenda su Valoración Integral"
     assert asuntos["luis@gmail.com"] == "Luis Gomez, prevenir es la mejor forma de cuidarse"
     assert dict(r.por_eps) == {"COOSALUD": 2, "FOMAG": 1}
-    assert reg.bloqueados(A_LAS_9, 90) == {1, 2, 7}
+    assert set(reg.historial(2026)) == {1, 2, 7}
 
 
-def test_no_resend_within_90_days(engine):
+def test_no_resend_within_30_days(engine):
     cliente, reg = FakeCliente(), Registro(":memory:")
     _correr(engine, cliente, reg)
     r = _correr(engine, cliente, reg)
-    assert (r.ya_contactados, r.enviados, len(cliente.enviados)) == (3, 0, 3)
+    assert (r.en_espera, r.enviados, len(cliente.enviados)) == (3, 0, 3)
 
 
 def test_limit_per_run_and_next_run_continues(engine):
@@ -177,9 +179,7 @@ def test_dry_run_records_nothing(engine):
     reg = Registro(":memory:")
     cliente = ClienteBrevo(_settings(dry_run=True, brevo_email_api_key=None))
     r = _correr(engine, cliente, reg, dry_run=True)
-    assert (
-        r.enviados == 0 and sum(r.por_curso.values()) == 3 and reg.bloqueados(A_LAS_9, 90) == set()
-    )
+    assert r.enviados == 0 and sum(r.por_curso.values()) == 3 and reg.historial(2026) == {}
 
 
 def test_logs_have_no_emails_or_names(engine, caplog):

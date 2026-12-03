@@ -14,6 +14,7 @@ _SQL = [
     "CREATE TABLE usuarios (IdUsuario INT PRIMARY KEY, `Identificación_usuario` TEXT, Primer_nombre TEXT, Primer_apellido TEXT, Fecha_nacimient DATE, Estado TEXT, email TEXT, `CorreoElectrónico` TEXT)",
     "CREATE TABLE consultas (No_interno INT PRIMARY KEY, Codigo_Tipo_consulta TEXT, Finalidad_consulta TEXT, `Fecha_atención` DATE)",
     "CREATE TABLE factura (No_interno INT, IdUsuario INT)",
+    "CREATE TABLE agenda (idagenda INTEGER PRIMARY KEY, fecha_cita DATE, idusuario TEXT, TipoCita TEXT, Estado TEXT)",
     "INSERT INTO contratos VALUES (1125,'EPS042'),(1124,'EPS042'),(1118,'FIDU24'),(1115,'EPS042')",
     # id, doc, name, birth, state, email, correo
     "INSERT INTO usuarios VALUES (1,'D1','ana','perez','2023-03-01','ACTIVO','Fam@Gmail.com',NULL)",  # primera infancia

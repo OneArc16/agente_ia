@@ -1,8 +1,20 @@
-"""Local send log (SQLite): one row per attempt. Stores patient id, life course and EPS only."""
+"""Local send log (SQLite): one row per patient per attempt.
+
+Stores patient id, life course, EPS, sequence step and Brevo message id only (no names/emails).
+A family email produces one row per listed patient with the same message id.
+"""
 
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Historial:
+    pasos: int  # successful emails this calendar year
+    ultimo: datetime  # last successful email
+    mensajes: tuple[tuple[str, datetime], ...]  # (message_id, sent at) of those emails
 
 
 class Registro:
@@ -16,17 +28,36 @@ class Registro:
                    eps TEXT, enviado_en TEXT NOT NULL, ok INTEGER NOT NULL,
                    message_id TEXT, error TEXT)"""
         )
+        columnas = {f[1] for f in self._conn.execute("PRAGMA table_info(envios)")}
+        if "paso" not in columnas:  # logs created before the 3-step sequence: step 1
+            self._conn.execute("ALTER TABLE envios ADD COLUMN paso INTEGER NOT NULL DEFAULT 1")
         self._conn.execute(
             "CREATE INDEX IF NOT EXISTS ix_envios ON envios (id_usuario, enviado_en)"
         )
 
-    def bloqueados(self, ahora: datetime, dias: int) -> set[int]:
-        """Patients successfully emailed in the last ``dias`` days."""
-        desde = (ahora - timedelta(days=dias)).astimezone(UTC).isoformat()
+    def historial(self, anio: int) -> dict[int, Historial]:
+        """Successful emails per patient in calendar year ``anio`` (UTC timestamps)."""
         filas = self._conn.execute(
-            "SELECT DISTINCT id_usuario FROM envios WHERE ok = 1 AND enviado_en >= ?", (desde,)
+            "SELECT id_usuario, enviado_en, message_id FROM envios "
+            "WHERE ok = 1 AND enviado_en >= ? AND enviado_en < ? ORDER BY enviado_en",
+            (
+                datetime(anio, 1, 1, tzinfo=UTC).isoformat(),
+                datetime(anio + 1, 1, 1, tzinfo=UTC).isoformat(),
+            ),
         )
-        return {f[0] for f in filas}
+        por_paciente: dict[int, list[tuple[str | None, datetime]]] = {}
+        for id_usuario, enviado_en, message_id in filas:
+            por_paciente.setdefault(id_usuario, []).append(
+                (message_id, datetime.fromisoformat(enviado_en))
+            )
+        return {
+            i: Historial(
+                pasos=len(envios),
+                ultimo=envios[-1][1],
+                mensajes=tuple((m, t) for m, t in envios if m),
+            )
+            for i, envios in por_paciente.items()
+        }
 
     def registrar(
         self,
@@ -37,10 +68,11 @@ class Registro:
         ok: bool,
         message_id: str | None,
         error: str | None,
+        paso: int = 1,
     ) -> None:
         self._conn.execute(
-            "INSERT INTO envios (id_usuario, curso, eps, enviado_en, ok, message_id, error) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO envios (id_usuario, curso, eps, enviado_en, ok, message_id, error, paso) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 id_usuario,
                 curso,
@@ -49,5 +81,6 @@ class Registro:
                 int(ok),
                 message_id,
                 error,
+                paso,
             ),
         )

@@ -46,9 +46,13 @@ class Settings(BaseSettings):
     whatsapp_numero: str = Field(default="573112720245", pattern=r"^57\d{10}$")
     whatsapp_texto: str = "Hola, quiero agendar mi Valoración Integral de Salud"
 
-    # Sending policy
-    reenvio_dias: int = Field(default=90, gt=0)
-    limite_por_ejecucion: int = Field(default=150, gt=0)
+    # Sending policy (anti-fatigue)
+    max_pasos: int = Field(default=3, ge=1, le=3)  # emails per patient per calendar year
+    dias_entre_pasos: int = Field(default=30, gt=0)  # invitation -> reminder -> last notice
+    dias_tope_semanal: int = Field(default=7, ge=0)  # any IPS SISM email to the address; 0 = off
+    limite_por_ejecucion: int = Field(default=150, gt=0)  # max emails (addresses) per run
+    factor_cupos: float = Field(default=2.5, ge=0)  # emails per free 890201 slot; 0 = off
+    dias_cupos: int = Field(default=14, gt=0)  # window of free slots looked at
     hora_envio: str = Field(default="09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     timezone: str = "America/Bogota"
     registro_path: str = "data/registro_demanda.sqlite3"
