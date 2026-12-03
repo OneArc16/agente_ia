@@ -114,7 +114,7 @@ def create_app(settings: Settings | None = None, almacen: Almacen | None = None)
             return HTMLResponse(_INVALIDO, status_code=400)
         cuerpo = (
             "<p>Usted llegó aquí desde un correo de <b>IPS SISM</b>.</p>"
-            "<p>Si ese mensaje <b>no estaba dirigido a usted</b>, confírmelo con el botón. "
+            "<p>Si el mensaje <b>no está dirigido a usted ni a una persona de su núcleo familiar</b>, confírmelo con el botón. "
             "Dejaremos de enviar estos correos a su dirección y nuestro equipo de "
             "<b>Atención al Usuario</b> corregirá el registro.</p>"
             f'<form method="post" action="/r/{html.escape(token, quote=True)}">'

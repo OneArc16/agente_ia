@@ -149,3 +149,9 @@ def test_root_is_a_friendly_page_not_404(web):
     r = cliente.get("/")
     assert r.status_code == 200 and "Avísenos aquí" in r.text
     assert almacen.pendientes() == []
+
+
+def test_confirmation_text_mentions_family_nucleus(web):
+    cliente, _ = web
+    r = cliente.get("/r/" + firmar(10, "a@b.co", "di", SECRETO))
+    assert "no está dirigido a usted ni a una persona de su núcleo familiar" in r.text
