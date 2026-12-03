@@ -338,3 +338,40 @@ def test_email_greets_with_first_name_and_surname(engine):
     _correr(engine, cliente)
     html = {d: c.html for d, c in cliente.enviados}["luis@gmail.com"]
     assert "Hola, Luis Gomez:" in html
+
+
+# ---- banners per life course -----------------------------------------------------------
+
+
+def test_banner_per_life_course_with_generic_fallback():
+    s = _settings(
+        img_cabecera_url="https://img.example/gen_cab.png",
+        img_pie_url="https://img.example/gen_pie.png",
+        img_cabecera_url_vejez="https://img.example/cab_vejez.png",
+        img_pie_url_vejez="https://img.example/pie_vejez.png",
+    )
+    assert s.banner("cabecera", "vejez") == "https://img.example/cab_vejez.png"
+    assert s.banner("pie", "vejez") == "https://img.example/pie_vejez.png"
+    assert s.banner("cabecera", "infancia") == "https://img.example/gen_cab.png"
+    assert _settings().banner("pie", "adultez") is None
+
+
+def test_run_uses_each_patient_life_course_banners(engine):
+    cliente = FakeCliente()
+    _correr(
+        engine,
+        cliente,
+        img_cabecera_url_primera_infancia="https://img.example/cab_pi.png",
+        img_pie_url_primera_infancia="https://img.example/pie_pi.png",
+        img_cabecera_url_adultez="https://img.example/cab_ad.png",
+    )
+    html = {d: c.html for d, c in cliente.enviados}
+    assert "cab_pi.png" in html["fam@gmail.com"] and "pie_pi.png" in html["fam@gmail.com"]
+    assert "cab_ad.png" in html["luis@gmail.com"] and "cab_pi.png" not in html["luis@gmail.com"]
+
+
+def test_banner_urls_must_be_https():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        _settings(img_cabecera_url_juventud="http://inseguro.com/x.png")

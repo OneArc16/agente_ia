@@ -92,8 +92,8 @@ def ejecutar(
             p.nombre,
             settings.whatsapp_numero,
             settings.whatsapp_texto,
-            settings.img_cabecera_url,
-            settings.img_pie_url,
+            settings.banner("cabecera", p.curso),
+            settings.banner("pie", p.curso),
             eps=p.eps,
             enlace_reporte=notif.enlace(p.id_usuario, p.correo, "di"),
         )

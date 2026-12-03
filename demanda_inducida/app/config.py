@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_HTTPS = r"^https://\S+$"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -26,6 +28,19 @@ class Settings(BaseSettings):
     email_remitente_nombre: str = Field(default="IPS SISM", max_length=70)
     img_cabecera_url: str | None = Field(default=None, pattern=r"^https://\S+$")
     img_pie_url: str | None = Field(default=None, pattern=r"^https://\S+$")
+    # Per life course banners (Brevo > Multimedia); fall back to IMG_CABECERA_URL / IMG_PIE_URL
+    img_cabecera_url_primera_infancia: str | None = Field(default=None, pattern=_HTTPS)
+    img_pie_url_primera_infancia: str | None = Field(default=None, pattern=_HTTPS)
+    img_cabecera_url_infancia: str | None = Field(default=None, pattern=_HTTPS)
+    img_pie_url_infancia: str | None = Field(default=None, pattern=_HTTPS)
+    img_cabecera_url_adolescencia: str | None = Field(default=None, pattern=_HTTPS)
+    img_pie_url_adolescencia: str | None = Field(default=None, pattern=_HTTPS)
+    img_cabecera_url_juventud: str | None = Field(default=None, pattern=_HTTPS)
+    img_pie_url_juventud: str | None = Field(default=None, pattern=_HTTPS)
+    img_cabecera_url_adultez: str | None = Field(default=None, pattern=_HTTPS)
+    img_pie_url_adultez: str | None = Field(default=None, pattern=_HTTPS)
+    img_cabecera_url_vejez: str | None = Field(default=None, pattern=_HTTPS)
+    img_pie_url_vejez: str | None = Field(default=None, pattern=_HTTPS)
 
     # WhatsApp booking channel
     whatsapp_numero: str = Field(default="573112720245", pattern=r"^57\d{10}$")
@@ -47,6 +62,10 @@ class Settings(BaseSettings):
 
     dry_run: bool = True
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    def banner(self, tipo: str, curso: str) -> str | None:
+        """tipo: 'cabecera' | 'pie'. Life-course banner if configured, else the generic one."""
+        return getattr(self, f"img_{tipo}_url_{curso}", None) or getattr(self, f"img_{tipo}_url")
 
     @property
     def ids_contratos(self) -> list[int]:
