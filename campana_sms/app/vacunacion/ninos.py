@@ -13,7 +13,7 @@ _EMAIL = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[A-Za-z]{2,}$")
 
 _SQL_NINOS = text(
     """
-    SELECT DISTINCT u.IdUsuario, u.Primer_nombre, u.Fecha_nacimient,
+    SELECT DISTINCT u.IdUsuario, u.Primer_nombre, u.Primer_apellido, u.Fecha_nacimient,
            u.email AS email, u.`CorreoElectrónico` AS correo, k.Cod_entidad AS eps
     FROM usuariosporcontrato upc
     JOIN contratos k ON k.idContrato = upc.idContrato
@@ -26,10 +26,18 @@ _SQL_NINOS = text(
 @dataclass(frozen=True)
 class Nino:
     id_usuario: int
-    primer_nombre: str
+    nombre: str  # first name + first surname ("Tomas Perez"), easier to identify
     nacimiento: date
     correo: str | None
     eps: str = "SIN EPS"  # display name, see app.eps
+
+
+def nombre_corto(primer_nombre: str | None, primer_apellido: str | None) -> str:
+    """'MARIA JOSE', 'DE LA HOZ' -> 'Maria De La Hoz': first given name + first surname."""
+    nombre = (primer_nombre or "").split()
+    apellido = " ".join((primer_apellido or "").split())
+    partes = ([nombre[0]] if nombre else []) + ([apellido] if apellido else [])
+    return " ".join(p.capitalize() for p in " ".join(partes).split())
 
 
 def correo_valido(*valores: str | None) -> str | None:
@@ -49,10 +57,9 @@ def seleccionar_ninos(engine: Engine, contratos: list[int], hoy: date) -> list[N
             nacimiento = _como_fecha(f["Fecha_nacimient"])
             if nacimiento is None or nacimiento > hoy or int(f["IdUsuario"]) in ninos:
                 continue
-            nombre = (f["Primer_nombre"] or "").split()
             ninos[int(f["IdUsuario"])] = Nino(
                 id_usuario=int(f["IdUsuario"]),
-                primer_nombre=nombre[0].capitalize() if nombre else "",
+                nombre=nombre_corto(f["Primer_nombre"], f["Primer_apellido"]),
                 nacimiento=nacimiento,
                 correo=correo_valido(f["email"], f["correo"]),
                 eps=nombre_eps(f["eps"]),

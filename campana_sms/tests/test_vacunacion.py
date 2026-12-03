@@ -31,19 +31,20 @@ def engine_ninos(engine):
     with engine.begin() as c:
         c.execute(text("ALTER TABLE usuarios ADD COLUMN email TEXT"))
         c.execute(text("ALTER TABLE usuarios ADD COLUMN `CorreoElectrónico` TEXT"))
+        c.execute(text("ALTER TABLE usuarios ADD COLUMN Primer_apellido TEXT"))
         for sql in (
             # turns 2 months on 2026-12-05 -> reminder window 11-28 .. 12-05 (due today)
-            "INSERT INTO usuarios VALUES (20,'N20','tomas','2026-10-05','3000000020','ACTIVO','Mama@Gmail.com',NULL)",
+            "INSERT INTO usuarios VALUES (20,'N20','tomas','2026-10-05','3000000020','ACTIVO','Mama@Gmail.com',NULL,'perez')",
             # turns 4 months on 2026-12-20 -> not due yet
-            "INSERT INTO usuarios VALUES (21,'N21','LUCIA','2026-08-20','3000000021','ACTIVO','lucia@hotmail.com',NULL)",
+            "INSERT INTO usuarios VALUES (21,'N21','LUCIA','2026-08-20','3000000021','ACTIVO','lucia@hotmail.com',NULL,'GOMEZ')",
             # turns 1 year on 2026-12-09 -> due today (7 days before); email only in CorreoElectrónico
-            "INSERT INTO usuarios VALUES (22,'N22','PEDRO','2025-12-09','3000000022','ACTIVO','', 'papa@outlook.com')",
+            "INSERT INTO usuarios VALUES (22,'N22','PEDRO','2025-12-09','3000000022','ACTIVO','', 'papa@outlook.com','DE LA HOZ')",
             # turns 2 months on 2026-12-04 but no valid email
-            "INSERT INTO usuarios VALUES (23,'N23','EVA','2026-10-04','3000000023','ACTIVO','sin-correo',NULL)",
+            "INSERT INTO usuarios VALUES (23,'N23','EVA','2026-10-04','3000000023','ACTIVO','sin-correo',NULL,'DIAZ')",
             # inactive child due today -> excluded
-            "INSERT INTO usuarios VALUES (24,'N24','JUAN','2026-10-05','3000000024','INACTIVO','x@gmail.com',NULL)",
+            "INSERT INTO usuarios VALUES (24,'N24','JUAN','2026-10-05','3000000024','INACTIVO','x@gmail.com',NULL,'RUIZ')",
             # child in asistencial contract only -> excluded
-            "INSERT INTO usuarios VALUES (25,'N25','LEO','2026-10-05','3000000025','ACTIVO','y@gmail.com',NULL)",
+            "INSERT INTO usuarios VALUES (25,'N25','LEO','2026-10-05','3000000025','ACTIVO','y@gmail.com',NULL,'MORA')",
             "INSERT INTO usuariosporcontrato (idContrato, TipoDocumento, NoDocumento) VALUES "
             "(1125,'RC','N20'),(1118,'RC','N20'),(1125,'RC','N21'),(1125,'RC','N22'),"
             "(1125,'RC','N23'),(1125,'RC','N24'),(1115,'RC','N25')",
@@ -160,7 +161,7 @@ def test_email_escapes_html_and_handles_missing_name():
 def test_selects_only_pym_active_children_with_valid_email(engine_ninos):
     ninos = {n.id_usuario: n for n in seleccionar_ninos(engine_ninos, [1125, 1124, 1118], HOY)}
     assert set(ninos) == {1, 20, 21, 22, 23}  # 1 = base fixture child (born 2022, PyM, ACTIVO)
-    assert ninos[20].correo == "mama@gmail.com" and ninos[20].primer_nombre == "Tomas"
+    assert ninos[20].correo == "mama@gmail.com" and ninos[20].nombre == "Tomas Perez"
     assert ninos[22].correo == "papa@outlook.com" and ninos[23].correo is None
 
 
@@ -168,8 +169,8 @@ def test_job_sends_due_reminders_once(engine_ninos):
     correo, registro = FakeCorreo(), RegistroVacunacion(":memory:")
     r = ejecutar(_settings(), engine_ninos, correo, registro, reloj=lambda: A_LAS_7)
     assert {(d, c.asunto) for d, c in correo.enviados} == {
-        ("mama@gmail.com", "Tomas: sus vacunas de los 2 meses - IPS SISM"),
-        ("papa@outlook.com", "Pedro: sus vacunas de los 1 año - IPS SISM"),
+        ("mama@gmail.com", "Tomas Perez: sus vacunas de los 2 meses - IPS SISM"),
+        ("papa@outlook.com", "Pedro De La Hoz: sus vacunas de los 1 año - IPS SISM"),
     }
     assert (r.pendientes, r.sin_correo, r.enviados, r.fallidos) == (3, 1, 2, 0)
     r2 = ejecutar(_settings(), engine_ninos, correo, registro, reloj=lambda: A_LAS_7)
@@ -330,3 +331,12 @@ def test_job_skips_reported_child_and_signs_links(engine_ninos, tmp_path):
     assert destino == "mama@gmail.com" and r.suprimidos == 1
     token = c.html.split('href="http://localhost:8090/r/')[1].split('"')[0]
     assert (verificar(token, secreto).id_usuario, verificar(token, secreto).origen) == (20, "vac")
+
+
+def test_vaccination_email_greets_family_with_first_name_and_surname(engine_ninos):
+    correo = FakeCorreo()
+    ejecutar(
+        _settings(), engine_ninos, correo, RegistroVacunacion(":memory:"), reloj=lambda: A_LAS_7
+    )
+    html = {d: c.html for d, c in correo.enviados}["mama@gmail.com"]
+    assert "Hola, familia de <b>Tomas Perez</b>" in html

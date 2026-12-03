@@ -172,7 +172,7 @@ def ejecutar(
                 continue
             r.por_hito[hito.clave] += 1
             correo = construir_correo(
-                nino.primer_nombre,
+                nino.nombre,
                 hito,
                 fecha,
                 settings.vacunacion_img_cabecera_url,
