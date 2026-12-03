@@ -1,0 +1,22 @@
+[Unit]
+Description=IPS SISM - Lista diaria para SIAU (dias habiles 08:00)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sism
+Group=sism
+WorkingDirectory=/opt/sism/agente_ia/notificaciones
+ExecStart=/opt/sism/agente_ia/notificaciones/.venv/bin/python -m notificaciones.job
+Restart=on-failure
+RestartSec=30
+Environment=TZ=America/Bogota
+# The app reads .env from WorkingDirectory (do not use EnvironmentFile: inline comments in .env break it)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
