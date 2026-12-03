@@ -42,3 +42,4 @@ select = ["E", "F", "I", "UP", "B"]
 "notificaciones/web.py" = ["E501"]  # HTML pages
 "notificaciones/reporte.py" = ["E501"]  # HTML email
 "tests/*" = ["E501"]
+"notificaciones/job.py" = ["E501"]
