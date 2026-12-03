@@ -50,6 +50,7 @@ Todos los días, a `VACUNACION_HORA` (07:00, hora de Bogotá), envía un correo 
 | Correo | `usuarios.email` (si no es válido, `usuarios.CorreoElectrónico`) |
 | Cuándo | Desde 7 días antes de la edad objetivo hasta ese mismo día (si el proceso no corre un día, envía al siguiente) |
 | Una sola vez | Cada niño recibe un correo por hito; si el envío falla, se reintenta al día siguiente |
+| Prioridad | Vacunación siempre envía y registra cada correo en el log compartido de `notificaciones` (`NOTIFICACIONES_DB_PATH`); demanda inducida espera 7 días para escribir a esa dirección |
 
 **Hitos** (edad objetivo de cada rango del esquema `docs/Esquema_Vacunacion_Menores_5_Anos_PAI_Colombia.xlsx`): 2, 4, 6, 7, 9, 12 y 18 meses; influenza anual a los 2, 3 y 4 años; cierre a los 5 años. No se incluyen las dosis del recién nacido (se aplican al nacer) ni la dosis cero de sarampión-rubéola (depende de circular vigente). Se editan en `app/vacunacion/esquema.py`.
 

@@ -182,10 +182,11 @@ def ejecutar(
             resultado = cliente.enviar(nino.correo, correo)
             if resultado.dry_run:
                 continue
+            cuando = reloj()
             registro.registrar(
                 nino.id_usuario,
                 hito.clave,
-                reloj(),
+                cuando,
                 resultado.ok,
                 resultado.message_id,
                 resultado.error,
@@ -193,6 +194,8 @@ def ejecutar(
             )
             if resultado.ok:
                 r.enviados += 1
+                # shared contact log: induced demand waits a week after a vaccination email
+                notif.registrar_contacto(nino.correo, "vac", cuando)
             else:
                 r.fallidos += 1
                 logger.error(

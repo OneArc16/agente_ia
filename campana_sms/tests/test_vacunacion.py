@@ -355,3 +355,16 @@ def test_vaccination_cancel_question_names_the_child():
         "¿Este correo no es para usted?"
         in construir_correo("", HITO["2m"], date(2026, 12, 9), enlace_reporte="http://x/r/t").html
     )
+
+
+def test_job_logs_each_sent_email_in_the_shared_contact_log(engine_ninos, tmp_path):
+    from datetime import timedelta
+
+    from notificaciones.almacen import Almacen
+    from notificaciones.tokens import hash_email
+
+    db = str(tmp_path / "notificaciones.sqlite3")
+    s = _settings(notificaciones_db_path=db)
+    ejecutar(s, engine_ninos, FakeCorreo(), RegistroVacunacion(":memory:"), reloj=lambda: A_LAS_7)
+    contactados = Almacen(db).contactados_desde(A_LAS_7 - timedelta(minutes=1))
+    assert hash_email("mama@gmail.com") in contactados
