@@ -1,1 +1,14 @@
 *:Zone.Identifier
+
+# Secretos, datos y entornos (nunca versionar)
+.env
+data/
+.venv/
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+__pycache__/
+*.pyc
+*.egg-info/
+.ruff_cache/
