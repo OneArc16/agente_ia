@@ -284,10 +284,11 @@ def test_email_footer_has_report_link_only_when_configured():
     c = construir_correo("adultez", "Ana", NUM, TXT, enlace_reporte="http://localhost:8090/r/abc")
     assert (
         'href="http://localhost:8090/r/abc"' in c.html
-        and "¿Este correo no es para usted?" in c.html
+        and "¿No conoce a Ana?" in c.html
+        and "Dé clic aquí</a> para cancelar el envío de las próximas invitaciones" in c.html
     )
     assert "http://localhost:8090/r/abc" in c.texto
-    assert "no es para usted" not in construir_correo("adultez", "Ana", NUM, TXT).html
+    assert "No conoce a" not in construir_correo("adultez", "Ana", NUM, TXT).html
 
 
 def test_run_adds_signed_link_and_skips_reported_patients(engine, tmp_path):
@@ -314,7 +315,7 @@ def test_run_adds_signed_link_and_skips_reported_patients(engine, tmp_path):
 def test_run_without_notificaciones_config_sends_without_link(engine):
     cliente = FakeCliente()
     _correr(engine, cliente)
-    assert all("no es para usted" not in c.html for _, c in cliente.enviados)
+    assert all("No conoce a" not in c.html for _, c in cliente.enviados)
 
 
 @pytest.mark.parametrize(
@@ -375,3 +376,13 @@ def test_banner_urls_must_be_https():
 
     with pytest.raises(ValidationError):
         _settings(img_cabecera_url_juventud="http://inseguro.com/x.png")
+
+
+def test_wrong_recipient_question_names_the_patient_or_falls_back():
+    c = construir_correo("adultez", "Carlos Mora", NUM, TXT, enlace_reporte="http://x/r/t")
+    assert (
+        "¿No conoce a Carlos Mora?" in c.html
+        and "¿No conoce a Carlos Mora? Dé clic aquí" in c.texto
+    )
+    sin = construir_correo("adultez", "", NUM, TXT, enlace_reporte="http://x/r/t")
+    assert "¿Este correo no es para usted?" in sin.html

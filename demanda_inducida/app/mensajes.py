@@ -139,6 +139,8 @@ def construir_correo(
         asunto = ASUNTO_SIN_NOMBRE
         saludo = "Hola, familia:" if curso in _INFANTILES else "Hola:"
     enlace = enlace_whatsapp(numero_whatsapp, texto_whatsapp)
+    # Wrong-recipient question names the patient so the reader can tell at a glance
+    pregunta = f"¿No conoce a {nombre}?" if nombre else "¿Este correo no es para usted?"
     aseg = NOMBRE_ASEGURADOR.get(eps or "")
     quien = nombre or "su niño o niña"
     confianza = _CONFIANZA[p.confianza].format(quien=quien, aseg=aseg) if aseg else ""
@@ -158,7 +160,7 @@ Dar click aquí</a></td></tr></table>
 <b>+57 {e(numero_whatsapp[2:5])} {e(numero_whatsapp[5:8])} {e(numero_whatsapp[8:])}</b>.</p>
 <p>También puede visitarnos en <b>IPS SISM: {e(DIRECCION)}</b>.<br>
 <b>Horario de atención en nuestra sede:</b> {e(HORARIO_SEDE)}</p>
-{f'<p style="font-size:12px;color:#52606d">¿Este correo no es para usted? <a href="{e(enlace_reporte, quote=True)}" style="color:#c8102e">Avísenos aquí</a> y no volverá a recibirlo.</p>' if enlace_reporte else ""}
+{f'<div style="margin:18px 0;padding:12px 14px;border:1px solid #f3c2c8;background:#fff5f6;border-radius:8px;font-size:14px">{e(pregunta)} <a href="{e(enlace_reporte, quote=True)}" style="color:#c8102e;font-weight:bold">Dé clic aquí</a> para cancelar el envío de las próximas invitaciones a este correo.</div>' if enlace_reporte else ""}
 <p style="color:#9aa5b1;font-size:12px">IPS SISM · Ruta de Promoción y Mantenimiento de la Salud.
 Este correo se envía a nuestros afiliados para invitarlos a su Valoración Integral de Salud del año.</p>
 </div>
@@ -171,7 +173,7 @@ Este correo se envía a nuestros afiliados para invitarlos a su Valoración Inte
         f"WhatsApp (AdrianaBOT, 24/7): +{numero_whatsapp}\nIPS SISM: {DIRECCION}\n"
         f"Horario de atención en nuestra sede: {HORARIO_SEDE}"
         + (
-            f"\n\n¿Este correo no es para usted? Avísenos aquí: {enlace_reporte}"
+            f"\n\n{pregunta} Dé clic aquí para cancelar el envío de las próximas invitaciones: {enlace_reporte}"
             if enlace_reporte
             else ""
         )
