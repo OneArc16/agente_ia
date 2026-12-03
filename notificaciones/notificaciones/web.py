@@ -4,6 +4,8 @@
 
 GET  /r/{token}  confirmation page (mail scanners open links, so GET never registers anything)
 POST /r/{token}  registers the report (idempotent) and suppresses that email for the patient
+GET  /b/{token}  voluntary opt-out confirmation ("No deseo recibir más invitaciones")
+POST /b/{token}  registers the opt-out for that address and campaign (idempotent)
 GET  /           friendly landing (links that lost their path end up here)
 GET  /static/sism-logo.png, /health
 """
@@ -151,5 +153,34 @@ def create_app(settings: Settings | None = None, almacen: Almacen | None = None)
             "<small>Ya puede cerrar esta página.</small>"
         )
         return HTMLResponse(_pagina("Aviso recibido", cuerpo, "ok"))
+
+    @app.get("/b/{token}", response_class=HTMLResponse)
+    def confirmar_baja(token: str) -> HTMLResponse:
+        if verificar(token, secreto) is None:
+            return HTMLResponse(_INVALIDO, status_code=400)
+        cuerpo = (
+            "<p>Usted llegó aquí desde una invitación de <b>IPS SISM</b>.</p>"
+            "<p>Si confirma, <b>dejaremos de enviar estas invitaciones</b> a su correo. "
+            "Seguirá recibiendo la atención de siempre en nuestra sede.</p>"
+            f'<form method="post" action="/b/{html.escape(token, quote=True)}">'
+            '<button type="submit">No deseo recibir más invitaciones</button></form>'
+            f'<p class="contacto">Si cambia de opinión, escríbanos a <a href="mailto:{CORREO_SIAU}">{CORREO_SIAU}</a><br>o al WhatsApp de nuestros asesores: <a href="https://wa.me/{WHATSAPP_ASESORES}" target="_blank" rel="noopener">320 518 4998</a></p>'
+            "<small>Sus datos se tratan conforme a la Ley 1581 de 2012.</small>"
+        )
+        return HTMLResponse(_pagina("¿Desea dejar de recibir invitaciones?", cuerpo, "pregunta"))
+
+    @app.post("/b/{token}", response_class=HTMLResponse)
+    def registrar_baja(token: str) -> HTMLResponse:
+        payload = verificar(token, secreto)
+        if payload is None:
+            return HTMLResponse(_INVALIDO, status_code=400)
+        nuevo = store.registrar_baja(payload.email_hash, payload.origen)
+        logger.info("opt-out origen=%s new=%s", payload.origen, nuevo)
+        cuerpo = (
+            "<p>Listo. <b>No volverá a recibir estas invitaciones</b> en esta dirección.</p>"
+            '<p class="nota">Puede agendar su cita cuando lo desee con nuestros asesores.</p>'
+            "<small>Ya puede cerrar esta página.</small>"
+        )
+        return HTMLResponse(_pagina("Solicitud recibida", cuerpo, "ok"))
 
     return app

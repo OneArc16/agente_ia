@@ -7,6 +7,12 @@ Cada correo a pacientes (demanda inducida, vacunación) lleva al pie: *"¿Este c
 3. Al confirmar: se guarda el aviso (una vez por paciente y correo) y **ese correo deja de recibir mensajes de ese paciente** en todos los procesos.
 4. Días hábiles a las 8:00 a. m., SIAU recibe un Excel con los avisos nuevos (tipo y número de documento, paciente, correo reportado, campo en DNA Plus y si ya fue corregido) para **corregir la ficha en DNA Plus**. La base sigue siendo de solo lectura para el sistema.
 
+### Baja voluntaria y tope entre campañas
+
+- `GET /b/{token}` confirma y `POST /b/{token}` registra *"No deseo recibir más invitaciones"* (Ley 1581): **la dirección completa** deja de recibir esa campaña (hoy: demanda inducida). Vacunación no se ve afectada.
+- Tabla `contactos`: cada envío real de cualquier campaña registra el hash del correo y la fecha. Demanda inducida no escribe a una dirección que ya recibió un correo de IPS SISM en los últimos 7 días (vacunación tiene prioridad).
+- Demanda inducida trata un aviso de "no es para mí" como supresión de **toda la dirección** (el correo familiar lista a varios pacientes).
+
 ## Local
 
 ```bash

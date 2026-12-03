@@ -1,7 +1,9 @@
-"""Shared SQLite store of wrong-recipient reports (also the suppression list).
+"""Shared SQLite store of the IPS SISM email senders.
 
-The senders (demanda inducida, vacunación) read it to skip suppressed (patient, email) pairs;
-the web service writes it; the daily job lists pending reports for SIAU.
+- reportes: wrong-recipient reports (suppression list; the daily job lists them for SIAU).
+- bajas: voluntary opt-outs per address and campaign ("No deseo recibir más invitaciones").
+- contactos: one row per email sent by any campaign (cross-campaign weekly cap).
+The web service writes reportes/bajas; the senders read them and write contactos.
 """
 
 import sqlite3
@@ -40,6 +42,23 @@ class Almacen:
                    notificado_en TEXT,
                    UNIQUE (id_usuario, email_hash))"""
         )
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS bajas (
+                   email_hash TEXT NOT NULL,
+                   origen TEXT NOT NULL,
+                   creado_en TEXT NOT NULL,
+                   PRIMARY KEY (email_hash, origen))"""
+        )
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS contactos (
+                   id INTEGER PRIMARY KEY,
+                   email_hash TEXT NOT NULL,
+                   origen TEXT NOT NULL,
+                   enviado_en TEXT NOT NULL)"""
+        )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS ix_contactos_enviado ON contactos (enviado_en)"
+        )
 
     def _ejecutar(self, sql: str, parametros=()) -> sqlite3.Cursor:
         with self._lock:
@@ -63,6 +82,52 @@ class Almacen:
                 (id_usuario, email_hash),
             ).fetchone()
         return fila is not None
+
+    def correo_reportado(self, email_hash: str) -> bool:
+        """True if any patient was reported as wrong recipient at this address."""
+        with self._lock:
+            fila = self._conn.execute(
+                "SELECT 1 FROM reportes WHERE email_hash = ? LIMIT 1", (email_hash,)
+            ).fetchone()
+        return fila is not None
+
+    def registrar_baja(self, email_hash: str, origen: str, cuando: datetime | None = None) -> bool:
+        """Store an opt-out. Returns False if the address had already opted out."""
+        cursor = self._ejecutar(
+            "INSERT OR IGNORE INTO bajas (email_hash, origen, creado_en) VALUES (?, ?, ?)",
+            (email_hash, origen, (cuando or datetime.now(UTC)).astimezone(UTC).isoformat()),
+        )
+        return cursor.rowcount == 1
+
+    def dado_de_baja(self, email_hash: str, origen: str) -> bool:
+        with self._lock:
+            fila = self._conn.execute(
+                "SELECT 1 FROM bajas WHERE email_hash = ? AND origen = ?", (email_hash, origen)
+            ).fetchone()
+        return fila is not None
+
+    def bajas_desde(self, origen: str, desde: datetime) -> int:
+        with self._lock:
+            (n,) = self._conn.execute(
+                "SELECT COUNT(*) FROM bajas WHERE origen = ? AND creado_en >= ?",
+                (origen, desde.astimezone(UTC).isoformat()),
+            ).fetchone()
+        return n
+
+    def registrar_contacto(self, email_hash: str, origen: str, cuando: datetime) -> None:
+        self._ejecutar(
+            "INSERT INTO contactos (email_hash, origen, enviado_en) VALUES (?, ?, ?)",
+            (email_hash, origen, cuando.astimezone(UTC).isoformat()),
+        )
+
+    def contactados_desde(self, desde: datetime) -> set[str]:
+        """Addresses that received any IPS SISM email at or after `desde`."""
+        with self._lock:
+            filas = self._conn.execute(
+                "SELECT DISTINCT email_hash FROM contactos WHERE enviado_en >= ?",
+                (desde.astimezone(UTC).isoformat(),),
+            ).fetchall()
+        return {f[0] for f in filas}
 
     def pendientes(self) -> list[Reporte]:
         with self._lock:
