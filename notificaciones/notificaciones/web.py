@@ -4,13 +4,16 @@
 
 GET  /r/{token}  confirmation page (mail scanners open links, so GET never registers anything)
 POST /r/{token}  registers the report (idempotent) and suppresses that email for the patient
-GET  /health
+GET  /           friendly landing (links that lost their path end up here)
+GET  /static/sism-logo.png, /health
 """
 
+import html
 import logging
+from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 
 from notificaciones.almacen import Almacen
 from notificaciones.config import Settings, get_settings
@@ -18,32 +21,65 @@ from notificaciones.tokens import verificar
 
 logger = logging.getLogger(__name__)
 
+LOGO = Path(__file__).parent / "static" / "sism-logo.png"
+AZUL = "#0B4F93"  # sampled from the SISM logo
+ROJO = "#C01A31"
+
+_ICONOS = {
+    "pregunta": f'<svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="{AZUL}"/><path d="M14 17h20v14H14z" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><path d="M14 17l10 8 10-8" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/></svg>',
+    "ok": '<svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#1E8E3E"/><path d="M14 25l7 7 13-15" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "error": f'<svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="{ROJO}"/><path d="M24 13v14M24 33v1" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/></svg>',
+}
+
 
 class ConfigError(RuntimeError):
     pass
 
 
-def _pagina(titulo: str, cuerpo: str) -> str:
+def _pagina(titulo: str, cuerpo: str, icono: str) -> str:
     return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>{titulo} - IPS SISM</title>
+<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
+<title>{html.escape(titulo)} · IPS SISM</title>
 <style>
-body{{margin:0;font-family:Segoe UI,Arial,sans-serif;background:#eef4fb;color:#1f2933}}
-.top{{background:linear-gradient(90deg,#0b2a5b,#2f6fb3);color:#fff;padding:18px 20px;border-bottom:4px solid #c8102e}}
-.top b{{font-size:20px}} .top span{{display:block;font-size:13px;opacity:.85}}
-main{{max-width:560px;margin:24px auto;background:#fff;border-radius:12px;padding:24px;box-shadow:0 2px 10px #0001}}
-h1{{font-size:21px;margin-top:0;color:#0b2a5b}} p{{line-height:1.5}}
-button{{background:#c8102e;color:#fff;border:0;border-radius:8px;padding:13px 22px;font-size:16px;font-weight:bold;cursor:pointer}}
-small{{color:#52606d}}
+*{{box-sizing:border-box}}
+body{{margin:0;font-family:"Segoe UI",Roboto,Arial,sans-serif;background:#F2F6FB;color:#1F2933;min-height:100vh;display:flex;flex-direction:column}}
+header{{background:#fff;border-bottom:4px solid {ROJO};padding:14px 20px;display:flex;justify-content:center}}
+header img{{height:56px;width:auto}}
+.franja{{height:6px;background:linear-gradient(90deg,{AZUL},#2F6FB3)}}
+main{{flex:1;width:100%;max-width:560px;margin:28px auto;padding:0 16px}}
+.tarjeta{{background:#fff;border-radius:16px;padding:28px 24px;box-shadow:0 6px 24px rgba(11,79,147,.10);text-align:center}}
+h1{{font-size:22px;color:{AZUL};margin:14px 0 10px}}
+p{{line-height:1.55;margin:10px 0;font-size:16px}}
+.nota{{background:#EEF4FB;border-left:4px solid {AZUL};text-align:left;padding:10px 14px;border-radius:8px;font-size:14px}}
+button{{width:100%;margin-top:18px;background:{ROJO};color:#fff;border:0;border-radius:10px;padding:15px 18px;font-size:17px;font-weight:700;cursor:pointer}}
+button:hover{{filter:brightness(1.07)}} button:focus-visible{{outline:3px solid {AZUL};outline-offset:2px}}
+small{{display:block;margin-top:14px;color:#52606D;font-size:13px}}
+footer{{text-align:center;color:#52606D;font-size:12px;padding:16px;line-height:1.5}}
+footer b{{color:{AZUL}}}
 </style></head><body>
-<div class="top"><b>IPS SISM</b><span>Servicios Integrales de Salud del Magdalena · Su salud en buenas manos</span></div>
-<main><h1>{titulo}</h1>{cuerpo}</main></body></html>"""
+<header><img src="/static/sism-logo.png" alt="IPS SISM - Servicios Integrales de Salud del Magdalena. Su salud en buenas manos"></header>
+<div class="franja"></div>
+<main><div class="tarjeta">{_ICONOS[icono]}<h1>{html.escape(titulo)}</h1>{cuerpo}</div></main>
+<footer><b>IPS SISM</b> · Servicios Integrales de Salud del Magdalena<br>Cra 19 #26B-53, Los Naranjos</footer>
+</body></html>"""
 
 
 _INVALIDO = _pagina(
     "Enlace no válido",
-    "<p>Este enlace no es válido o está incompleto. Si recibió un correo de IPS SISM que no es "
-    "para usted, puede escribirnos a nuestros canales de atención.</p>",
+    "<p>Este enlace no es válido o está incompleto.</p>"
+    '<p class="nota">Si recibió un correo de IPS SISM que no es para usted, use el enlace '
+    "<b>“Avísenos aquí”</b> que aparece al final de ese correo.</p>",
+    "error",
+)
+
+_INICIO = _pagina(
+    "IPS SISM",
+    "<p>Esta página recibe los avisos de personas que recibieron un correo de IPS SISM que no "
+    "les corresponde.</p>"
+    '<p class="nota">Para avisarnos, use el enlace <b>“Avísenos aquí”</b> que aparece al final '
+    "del correo que recibió.</p>",
+    "pregunta",
 )
 
 
@@ -62,19 +98,30 @@ def create_app(settings: Settings | None = None, almacen: Almacen | None = None)
     def health() -> dict:
         return {"status": "ok"}
 
+    @app.get("/static/sism-logo.png")
+    def logo() -> FileResponse:
+        return FileResponse(
+            LOGO, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"}
+        )
+
+    @app.get("/", response_class=HTMLResponse)
+    def inicio() -> HTMLResponse:
+        return HTMLResponse(_INICIO)
+
     @app.get("/r/{token}", response_class=HTMLResponse)
     def confirmar(token: str) -> HTMLResponse:
         if verificar(token, secreto) is None:
             return HTMLResponse(_INVALIDO, status_code=400)
         cuerpo = (
-            "<p>Recibimos su aviso desde un correo de <b>IPS SISM</b>. Si este mensaje no estaba "
-            "dirigido a usted, confírmelo con el botón. Dejaremos de enviar estos correos a su "
-            "dirección y nuestro equipo de atención al usuario actualizará el registro.</p>"
-            f'<form method="post" action="/r/{token}"><button type="submit">'
-            "Confirmar: este correo no es para mí</button></form>"
-            "<p><small>No le pediremos datos personales ni contraseñas.</small></p>"
+            "<p>Usted llegó aquí desde un correo de <b>IPS SISM</b>.</p>"
+            "<p>Si ese mensaje <b>no estaba dirigido a usted</b>, confírmelo con el botón. "
+            "Dejaremos de enviar estos correos a su dirección y nuestro equipo de "
+            "<b>Atención al Usuario</b> corregirá el registro.</p>"
+            f'<form method="post" action="/r/{html.escape(token, quote=True)}">'
+            '<button type="submit">Confirmar: este correo no es para mí</button></form>'
+            "<small>No le pediremos datos personales, contraseñas ni pagos.</small>"
         )
-        return HTMLResponse(_pagina("¿Este correo no es para usted?", cuerpo))
+        return HTMLResponse(_pagina("¿Este correo no es para usted?", cuerpo, "pregunta"))
 
     @app.post("/r/{token}", response_class=HTMLResponse)
     def registrar(token: str) -> HTMLResponse:
@@ -85,9 +132,11 @@ def create_app(settings: Settings | None = None, almacen: Almacen | None = None)
         logger.info("wrong-recipient report origen=%s new=%s", payload.origen, nuevo)
         cuerpo = (
             "<p>Gracias por avisarnos. <b>No volverá a recibir estos correos</b> en esta "
-            "dirección, y nuestro equipo de atención al usuario corregirá el registro.</p>"
-            "<p><small>Ya puede cerrar esta página.</small></p>"
+            "dirección.</p>"
+            '<p class="nota">Nuestro equipo de Atención al Usuario revisará y corregirá el '
+            "registro.</p>"
+            "<small>Ya puede cerrar esta página.</small>"
         )
-        return HTMLResponse(_pagina("Aviso recibido", cuerpo))
+        return HTMLResponse(_pagina("Aviso recibido", cuerpo, "ok"))
 
     return app

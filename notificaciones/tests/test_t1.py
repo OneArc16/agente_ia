@@ -133,3 +133,19 @@ def test_pages_have_no_personal_data_and_no_api_docs(web):
 def test_app_requires_a_strong_secret():
     with pytest.raises(ConfigError):
         create_app(Settings(_env_file=None, notificaciones_secreto="corto"))
+
+
+def test_pages_use_logo_and_brand_colors(web):
+    cliente, _ = web
+    r = cliente.get("/r/" + firmar(10, "a@b.co", "di", SECRETO))
+    assert 'src="/static/sism-logo.png"' in r.text and "#0B4F93" in r.text and "#C01A31" in r.text
+    logo = cliente.get("/static/sism-logo.png")
+    assert logo.status_code == 200 and logo.headers["content-type"] == "image/png"
+    assert logo.content[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_root_is_a_friendly_page_not_404(web):
+    cliente, almacen = web
+    r = cliente.get("/")
+    assert r.status_code == 200 and "Avísenos aquí" in r.text
+    assert almacen.pendientes() == []
