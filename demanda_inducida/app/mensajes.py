@@ -1,0 +1,147 @@
+"""Induced-demand email per life course with a WhatsApp booking button ("Dar click aquí")."""
+
+import html
+from dataclasses import dataclass
+from urllib.parse import quote
+
+DIRECCION = "Cra 19 #26B-53, Los Naranjos"
+
+
+@dataclass(frozen=True)
+class Plantilla:
+    asunto: str  # {nombre}
+    saludo: str  # {nombre}
+    cuerpo: str
+    llamado: str  # line right above the button
+
+
+PLANTILLAS: dict[str, Plantilla] = {
+    "primera_infancia": Plantilla(
+        asunto="{nombre} merece crecer sano: agenda su Valoración Integral",
+        saludo="Hola, familia de {nombre}:",
+        cuerpo=(
+            "Los primeros años son los más importantes para su crecimiento. En la Valoración "
+            "Integral revisamos su peso, talla y desarrollo, su esquema de vacunas y su salud "
+            "oral, y les damos recomendaciones para su alimentación y cuidado."
+        ),
+        llamado="Agenden su cita fácil y rápido por WhatsApp:",
+    ),
+    "infancia": Plantilla(
+        asunto="Es momento del chequeo de {nombre}",
+        saludo="Hola, familia de {nombre}:",
+        cuerpo=(
+            "En la etapa escolar es clave revisar a tiempo su crecimiento, visión, audición y "
+            "salud oral, y detectar cualquier situación que afecte su aprendizaje. Su Valoración "
+            "Integral de Salud lo acompaña a crecer sano y feliz."
+        ),
+        llamado="Agenden su cita por WhatsApp:",
+    ),
+    "adolescencia": Plantilla(
+        asunto="{nombre}, tu salud también es prioridad",
+        saludo="Hola, {nombre} y familia:",
+        cuerpo=(
+            "La adolescencia trae muchos cambios, y está bien tener a quién preguntar. En tu "
+            "Valoración Integral revisamos tu crecimiento y tus hábitos, y hablamos de bienestar "
+            "emocional, alimentación y autocuidado, en un espacio de confianza."
+        ),
+        llamado="Agenda tu cita por WhatsApp:",
+    ),
+    "juventud": Plantilla(
+        asunto="{nombre}, regálate un chequeo este año",
+        saludo="Hola, {nombre}:",
+        cuerpo=(
+            "Entre el estudio, el trabajo y todo lo demás, a veces la salud queda de último. En "
+            "tu Valoración Integral revisamos tu estado general, presión arterial y peso, y te "
+            "orientamos en salud sexual y reproductiva, bienestar emocional y hábitos "
+            "saludables. Son unos minutos que valen la pena."
+        ),
+        llamado="Agenda tu cita por WhatsApp:",
+    ),
+    "adultez": Plantilla(
+        asunto="{nombre}, prevenir es la mejor forma de cuidarse",
+        saludo="Hola, {nombre}:",
+        cuerpo=(
+            "Muchas enfermedades, como la hipertensión o la diabetes, no dan síntomas al "
+            "principio. En su Valoración Integral revisamos su presión arterial, peso y factores "
+            "de riesgo, y le orientamos sobre los exámenes de detección que le corresponden "
+            "según su edad."
+        ),
+        llamado="Agende su cita por WhatsApp:",
+    ),
+    "vejez": Plantilla(
+        asunto="{nombre}, le esperamos para cuidar su salud",
+        saludo="Hola, {nombre}:",
+        cuerpo=(
+            "Su bienestar es muy importante para nosotros. En su Valoración Integral revisamos "
+            "su presión, su movilidad, su memoria y sus medicamentos, para que siga disfrutando "
+            "de una vida activa y tranquila."
+        ),
+        llamado="Agende su cita por WhatsApp o pídale ayuda a un familiar:",
+    ),
+}
+
+_INFANTILES = {"primera_infancia", "infancia"}
+ASUNTO_SIN_NOMBRE = "Su Valoración Integral de Salud del año en IPS SISM"
+
+
+@dataclass(frozen=True)
+class Correo:
+    asunto: str
+    html: str
+    texto: str
+
+
+def enlace_whatsapp(numero: str, texto: str) -> str:
+    return f"https://wa.me/{numero}?text={quote(texto)}"
+
+
+def _banner(url: str | None, alt: str) -> str:
+    if not url:
+        return ""
+    return (
+        f'<img src="{html.escape(url, quote=True)}" alt="{html.escape(alt, quote=True)}" width="600" '
+        'style="display:block;width:100%;max-width:600px;height:auto;border:0">'
+    )
+
+
+def construir_correo(
+    curso: str,
+    nombre: str,
+    numero_whatsapp: str,
+    texto_whatsapp: str,
+    cabecera_url: str | None = None,
+    pie_url: str | None = None,
+) -> Correo:
+    p = PLANTILLAS[curso]
+    e = html.escape
+    if nombre:
+        asunto = p.asunto.format(nombre=nombre)
+        saludo = p.saludo.format(nombre=nombre)
+    else:  # no first name on file: neutral subject and greeting
+        asunto = ASUNTO_SIN_NOMBRE
+        saludo = "Hola, familia:" if curso in _INFANTILES else "Hola:"
+    enlace = enlace_whatsapp(numero_whatsapp, texto_whatsapp)
+    cuerpo = f"""<div style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;color:#1f2933;max-width:600px">
+{_banner(cabecera_url, "IPS SISM - Su salud en buenas manos")}
+<div style="padding:0 10px">
+<p>{e(saludo)}</p>
+<p>{e(p.cuerpo)}</p>
+<p><b>{e(p.llamado)}</b></p>
+<table role="presentation" cellspacing="0" cellpadding="0" style="margin:6px 0 18px"><tr>
+<td style="border-radius:8px;background:#25D366">
+<a href="{e(enlace, quote=True)}" target="_blank"
+   style="display:inline-block;padding:14px 28px;font-size:17px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:8px">
+Dar click aquí</a></td></tr></table>
+<p style="color:#52606d;font-size:13px">Si el botón no funciona, escríbanos al WhatsApp
+<b>+57 {e(numero_whatsapp[2:5])} {e(numero_whatsapp[5:8])} {e(numero_whatsapp[8:])}</b>.</p>
+<p>También puede visitarnos en <b>IPS SISM: {e(DIRECCION)}</b>.</p>
+<p style="color:#9aa5b1;font-size:12px">IPS SISM · Ruta de Promoción y Mantenimiento de la Salud.
+Este correo se envía a nuestros afiliados para invitarlos a su Valoración Integral de Salud del año.</p>
+</div>
+{_banner(pie_url, "IPS SISM - Cra 19 #26B-53, Los Naranjos")}
+</div>"""
+    texto = (
+        f"{saludo}\n\n{p.cuerpo}\n\n{p.llamado}\n{enlace}\n\n"
+        f"WhatsApp: +{numero_whatsapp}\nIPS SISM: {DIRECCION}"
+    )
+    return Correo(asunto, cuerpo, texto)

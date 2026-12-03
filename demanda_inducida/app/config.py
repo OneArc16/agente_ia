@@ -1,0 +1,51 @@
+"""Settings loaded exclusively from environment variables (or .env)."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import AliasChoices, Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", populate_by_name=True
+    )
+
+    # Source database (DNA Plus, MySQL), opened READ ONLY by the code.
+    atenciones_database_url: SecretStr | None = None
+    contratos_pym: str = "1125,1124,1118"  # COOSALUD CONT PYM, COSSALUD PYM, FOMAG PYP
+
+    # Brevo transactional email (also accepts the reporte_atenciones variable names)
+    brevo_email_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("BREVO_EMAIL_API_KEY", "BREVO_API_KEY")
+    )
+    email_remitente: str | None = Field(
+        default=None, validation_alias=AliasChoices("EMAIL_REMITENTE", "REPORTE_REMITENTE_EMAIL")
+    )
+    email_remitente_nombre: str = Field(default="IPS SISM", max_length=70)
+    img_cabecera_url: str | None = Field(default=None, pattern=r"^https://\S+$")
+    img_pie_url: str | None = Field(default=None, pattern=r"^https://\S+$")
+
+    # WhatsApp booking channel
+    whatsapp_numero: str = Field(default="573112720245", pattern=r"^57\d{10}$")
+    whatsapp_texto: str = "Hola, quiero agendar mi Valoración Integral de Salud"
+
+    # Sending policy
+    reenvio_dias: int = Field(default=90, gt=0)
+    limite_por_ejecucion: int = Field(default=150, gt=0)
+    hora_envio: str = Field(default="09:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    timezone: str = "America/Bogota"
+    registro_path: str = "data/registro_demanda.sqlite3"
+
+    dry_run: bool = True
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    @property
+    def ids_contratos(self) -> list[int]:
+        return [int(x) for x in self.contratos_pym.split(",") if x.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

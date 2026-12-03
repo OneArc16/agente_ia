@@ -1,0 +1,41 @@
+[project]
+name = "demanda-inducida"
+version = "0.1.0"
+description = "Induced demand emails for the PyM route by life course (Brevo + WhatsApp booking)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27",
+    "sqlalchemy>=2.0",
+    "pymysql>=1.1",
+    "pydantic-settings>=2.4",
+    "tenacity>=9.0",
+    "apscheduler>=3.10,<4",
+    "holidays>=0.110",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3", "respx>=0.21", "ruff>=0.6"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore:The default date adapter is deprecated:DeprecationWarning"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/conftest.py" = ["E501"]
+"app/mensajes.py" = ["E501"]  # HTML email template and copy
+"tests/test_demanda.py" = ["E501"]
