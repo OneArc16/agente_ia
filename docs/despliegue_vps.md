@@ -6,7 +6,7 @@ Guía para dejar funcionando en una VPS los procesos automáticos de IPS SISM. T
 |---|---|---|---|
 | `sism-reporte-atenciones` | `reporte_atenciones/` | Días hábiles 08:00 | Correo con las atenciones del último día hábil + Excel |
 | `sism-vacunacion` | `campana_sms/` | Todos los días 07:00 | Recordatorios de vacunación 7 días antes + estadísticas por EPS |
-| `sism-demanda-inducida` | `demanda_inducida/` | Días hábiles 09:00 | Invitación a la Valoración Integral por curso de vida (150/día) |
+| `sism-demanda-inducida` | `demanda_inducida/` | Días hábiles 09:00; lunes 08:00 reporte | Invitación a la Valoración Integral por curso de vida (volumen según cupos libres, máx. 150/día; un correo por familia; máx. 3 al año) y reporte semanal de resultados |
 | `sism-notificaciones-web` | `notificaciones/` | Siempre (web) | Página "¿No conoce a …? Dé clic aquí" |
 | `sism-notificaciones-lista` | `notificaciones/` | Días hábiles 08:00 | Excel para SIAU con los correos reportados como equivocados |
 
@@ -88,8 +88,8 @@ sudo chown -R sism:sism /opt/sism/agente_ia && rm -rf /tmp/sism-data
 | Archivo | Para qué sirve |
 |---|---|
 | `campana_sms/data/registro_sms.sqlite3` | Recordatorios de vacunación ya enviados, reportes diarios enviados, SMS |
-| `demanda_inducida/data/registro_demanda.sqlite3` | Invitaciones ya enviadas (regla de 90 días) |
-| `notificaciones/data/notificaciones.sqlite3` | Correos reportados como equivocados (lista de bloqueo) |
+| `demanda_inducida/data/registro_demanda.sqlite3` | Invitaciones ya enviadas (paso de la secuencia, id de Brevo) |
+| `notificaciones/data/notificaciones.sqlite3` | Correos reportados como equivocados, bajas voluntarias y log de contactos de todas las campañas (tope semanal). **Debe ser el mismo archivo** para `campana_sms` y `demanda_inducida` (`NOTIFICACIONES_DB_PATH`) |
 
 ## 6. Configuración (`.env` y destinatarios)
 
@@ -116,6 +116,7 @@ Destinatarios (un correo por línea):
 | `reporte_atenciones/destinatarios.txt` | Reporte diario de atenciones |
 | `campana_sms/destinatarios.txt` | Estadísticas diarias de vacunación |
 | `notificaciones/destinatarios.txt` | Lista de correos equivocados (SIAU) |
+| `demanda_inducida/destinatarios.txt` | Reporte semanal de resultados de demanda inducida (lunes) |
 
 ## 7. HTTPS para la página de notificaciones (Caddy)
 
