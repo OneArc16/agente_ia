@@ -71,6 +71,7 @@ def construir_correo(
     enlace_reporte: str | None = None,
 ) -> Correo:
     quien = nombre or "su niño o niña"
+    pregunta = f"¿No conoce a {nombre}?" if nombre else "¿Este correo no es para usted?"
     e = html.escape
     asunto = f"{quien}: sus vacunas de los {hito.edad} - IPS SISM"
     filas = "".join(
@@ -104,7 +105,7 @@ contagios a otros niños de la familia.</p>
 Recuerde traer el <b>carnet de vacunación</b> y el <b>documento de identidad</b> del niño o niña.</p>
 <p style="color:#52606d;font-size:13px">Si ya recibió estas vacunas, puede ignorar este mensaje y traer el
 carnet en su próxima visita para mantener su registro al día.</p>
-{f'<p style="font-size:12px;color:#52606d">¿Este correo no es para usted? <a href="{e(enlace_reporte, quote=True)}" style="color:#c8102e">Avísenos aquí</a> y no volverá a recibirlo.</p>' if enlace_reporte else ""}
+{f'<div style="margin:18px 0;padding:12px 14px;border:1px solid #f3c2c8;background:#fff5f6;border-radius:8px;font-size:14px">{e(pregunta)} <a href="{e(enlace_reporte, quote=True)}" style="color:#c8102e;font-weight:bold">Dé clic aquí</a> para cancelar el envío de los próximos recordatorios de vacunación a este correo.</div>' if enlace_reporte else ""}
 <p style="color:#9aa5b1;font-size:12px">IPS SISM · Programa Ampliado de Inmunizaciones (PAI). Este correo se
 envía a los afiliados de nuestra IPS para recordar el esquema de vacunación.</p>
 </div>
@@ -120,7 +121,7 @@ envía a los afiliados de nuestra IPS para recordar el esquema de vacunación.</
         "Traiga el carnet de vacunación y el documento.\n"
         "Si ya recibió estas vacunas, puede ignorar este mensaje."
         + (
-            f"\n¿Este correo no es para usted? Avísenos aquí: {enlace_reporte}"
+            f"\n{pregunta} Dé clic aquí para cancelar el envío de los próximos recordatorios: {enlace_reporte}"
             if enlace_reporte
             else ""
         )

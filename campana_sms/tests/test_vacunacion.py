@@ -308,7 +308,7 @@ def test_vaccination_email_footer_has_report_link_when_configured():
         "Tomas", HITO["2m"], date(2026, 12, 9), enlace_reporte="http://localhost:8090/r/x"
     )
     assert 'href="http://localhost:8090/r/x"' in c.html and "http://localhost:8090/r/x" in c.texto
-    assert "no es para usted" not in construir_correo("Tomas", HITO["2m"], date(2026, 12, 9)).html
+    assert "No conoce a" not in construir_correo("Tomas", HITO["2m"], date(2026, 12, 9)).html
 
 
 def test_job_skips_reported_child_and_signs_links(engine_ninos, tmp_path):
@@ -340,3 +340,18 @@ def test_vaccination_email_greets_family_with_first_name_and_surname(engine_nino
     )
     html = {d: c.html for d, c in correo.enviados}["mama@gmail.com"]
     assert "Hola, familia de <b>Tomas Perez</b>" in html
+
+
+def test_vaccination_cancel_question_names_the_child():
+    c = construir_correo(
+        "Tomas Perez", HITO["2m"], date(2026, 12, 9), enlace_reporte="http://x/r/t"
+    )
+    assert "¿No conoce a Tomas Perez?" in c.html
+    assert (
+        "para cancelar el envío de los próximos recordatorios de vacunación a este correo" in c.html
+    )
+    assert "¿No conoce a Tomas Perez? Dé clic aquí" in c.texto
+    assert (
+        "¿Este correo no es para usted?"
+        in construir_correo("", HITO["2m"], date(2026, 12, 9), enlace_reporte="http://x/r/t").html
+    )
