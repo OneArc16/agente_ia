@@ -16,7 +16,7 @@ _EMAIL = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[A-Za-z]{2,}$")
 
 _SQL_CAPITADOS = text(
     """
-    SELECT DISTINCT u.IdUsuario, u.Primer_nombre, u.Fecha_nacimient,
+    SELECT DISTINCT u.IdUsuario, u.Primer_nombre, u.Primer_apellido, u.Fecha_nacimient,
            u.email AS email, u.`CorreoElectrónico` AS correo, k.Cod_entidad AS eps
     FROM usuariosporcontrato upc
     JOIN contratos k ON k.idContrato = upc.idContrato
@@ -49,7 +49,7 @@ CURSOS = (
 @dataclass(frozen=True)
 class Paciente:
     id_usuario: int
-    primer_nombre: str
+    nombre: str  # first name + first surname ("Ana Pérez"), easier to identify
     curso: str
     correo: str
     eps: str
@@ -70,6 +70,16 @@ def edad(nacimiento: date, hoy: date) -> int:
 def curso_de_vida(nacimiento: date, hoy: date) -> str | None:
     anios = edad(nacimiento, hoy)
     return None if anios < 0 else next(n for limite, n in CURSOS if anios <= limite)
+
+
+def nombre_corto(primer_nombre: str | None, primer_apellido: str | None) -> str:
+    """'MARIA JOSE', 'DE LA HOZ' -> 'Maria De La Hoz': first given name + first surname."""
+    nombre = (primer_nombre or "").split()
+    apellido = " ".join((primer_apellido or "").split())
+    partes = [nombre[0]] if nombre else []
+    if apellido:
+        partes.append(apellido)
+    return " ".join(p.capitalize() for p in " ".join(partes).split())
 
 
 def correo_valido(*valores: str | None) -> str | None:
@@ -114,11 +124,10 @@ def seleccionar(engine: Engine, contratos: list[int], hoy: date) -> Seleccion:
         if curso is None or correo is None:
             n_sin_correo += correo is None
             continue
-        nombre = (f["Primer_nombre"] or "").split()
         pacientes.append(
             Paciente(
                 id_usuario=id_usuario,
-                primer_nombre=nombre[0].capitalize() if nombre else "",
+                nombre=nombre_corto(f["Primer_nombre"], f["Primer_apellido"]),
                 curso=curso,
                 correo=correo,
                 eps=nombre_eps(f["eps"]),

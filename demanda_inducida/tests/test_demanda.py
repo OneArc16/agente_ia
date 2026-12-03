@@ -61,10 +61,10 @@ def test_selects_pym_active_with_email_and_without_vi_this_year(engine):
         "fam@gmail.com",
         "COOSALUD",
     )
-    assert (por_id[7].correo, por_id[7].eps, por_id[7].primer_nombre) == (
+    assert (por_id[7].correo, por_id[7].eps, por_id[7].nombre) == (
         "juan@hotmail.com",
         "FOMAG",
-        "Juan",
+        "Juan De La Hoz",
     )
     assert (sel.capitados, sel.con_valoracion, sel.sin_correo) == (5, 1, 1)
 
@@ -140,8 +140,8 @@ def test_run_sends_personalized_emails_and_records_them(engine):
     r = _correr(engine, cliente, reg)
     assert (r.pendientes, r.enviados, r.fallidos) == (3, 3, 0)
     asuntos = {d: c.asunto for d, c in cliente.enviados}
-    assert asuntos["fam@gmail.com"] == "Ana merece crecer sano: agenda su Valoración Integral"
-    assert asuntos["luis@gmail.com"] == "Luis, prevenir es la mejor forma de cuidarse"
+    assert asuntos["fam@gmail.com"] == "Ana Perez merece crecer sano: agenda su Valoración Integral"
+    assert asuntos["luis@gmail.com"] == "Luis Gomez, prevenir es la mejor forma de cuidarse"
     assert dict(r.por_eps) == {"COOSALUD": 2, "FOMAG": 1}
     assert reg.bloqueados(A_LAS_9, 90) == {1, 2, 7}
 
@@ -315,3 +315,26 @@ def test_run_without_notificaciones_config_sends_without_link(engine):
     cliente = FakeCliente()
     _correr(engine, cliente)
     assert all("no es para usted" not in c.html for _, c in cliente.enviados)
+
+
+@pytest.mark.parametrize(
+    ("nombre", "apellido", "esperado"),
+    [
+        ("MARIA JOSE", "PEREZ", "Maria Perez"),
+        ("ana", "  de la  hoz ", "Ana De La Hoz"),
+        ("LUIS", None, "Luis"),
+        (None, "GOMEZ", "Gomez"),
+        (None, None, ""),
+    ],
+)
+def test_short_name_is_first_name_plus_first_surname(nombre, apellido, esperado):
+    from app.pacientes import nombre_corto
+
+    assert nombre_corto(nombre, apellido) == esperado
+
+
+def test_email_greets_with_first_name_and_surname(engine):
+    cliente = FakeCliente()
+    _correr(engine, cliente)
+    html = {d: c.html for d, c in cliente.enviados}["luis@gmail.com"]
+    assert "Hola, Luis Gomez:" in html

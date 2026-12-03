@@ -89,7 +89,7 @@ def ejecutar(
     for p in pendientes[:limite]:
         correo = construir_correo(
             p.curso,
-            p.primer_nombre,
+            p.nombre,
             settings.whatsapp_numero,
             settings.whatsapp_texto,
             settings.img_cabecera_url,
