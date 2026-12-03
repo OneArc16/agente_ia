@@ -86,6 +86,9 @@ def test_schedule_matches_the_sheet_targets():
         ("3a", 36),
         ("4a", 48),
         ("5a", 60),
+        ("9a", 108),  # dengue (MinSalud 2026, not in the under-5 sheet)
+        ("9a3m", 111),
+        ("10a", 120),
     ]
     assert {v.nombre for v in HITO["2m"].vacunas} == {
         "Pentavalente",
@@ -394,3 +397,48 @@ def test_dry_run_does_not_record_children_without_email(engine_ninos):
     ejecutar(_settings(dry_run=True), engine_ninos, FakeCorreo(), reg, reloj=lambda: A_LAS_7)
     inicio = A_LAS_7.replace(hour=5)
     assert reg.sin_correo_entre(inicio, inicio + timedelta(days=1)) == []
+
+
+# ---- dengue (tetravalent), 9 and 10 years ---------------------------------------------------
+
+
+def test_schedule_includes_dengue_at_9_and_10_years():
+    dengue = {h.clave: h for h in ESQUEMA if any("Dengue" in v.nombre for v in h.vacunas)}
+    assert {k: (h.meses, h.edad) for k, h in dengue.items()} == {
+        "9a": (108, "9 años"),
+        "9a3m": (111, "9 años y 3 meses"),
+        "10a": (120, "10 años"),
+    }
+    assert [v.dosis for v in dengue["9a"].vacunas] == ["Primera dosis"]
+    assert [v.dosis for v in dengue["9a3m"].vacunas] == ["Segunda dosis"]
+    assert "cuatro serotipos" in dengue["9a"].vacunas[0].protege_de
+    assert dengue["9a"].vacunas[0].nombre == "Dengue (tetravalente)"
+
+
+def test_nine_year_old_gets_the_dengue_reminder(engine_ninos):
+    with engine_ninos.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO usuarios VALUES (26,'N26','SARA','2017-12-05','3000000026','ACTIVO',"
+                "'sara.mama@gmail.com',NULL,'LOPEZ')"
+            )
+        )
+        c.execute(
+            text(
+                "INSERT INTO usuariosporcontrato (idContrato, TipoDocumento, NoDocumento) "
+                "VALUES (1125,'TI','N26')"
+            )
+        )
+    correo = FakeCorreo()
+    ejecutar(
+        _settings(), engine_ninos, correo, RegistroVacunacion(":memory:"), reloj=lambda: A_LAS_7
+    )
+    c = dict(correo.enviados)["sara.mama@gmail.com"]
+    assert "9 años" in c.asunto and "Dengue (tetravalente)" in c.html
+    assert "esperar tres meses" in c.html and "esperar tres meses" in c.texto
+    assert "criaderos" in c.html
+
+
+def test_dengue_note_only_in_dengue_emails():
+    c = construir_correo("Tomas", HITO["2m"], date(2026, 12, 9))
+    assert "dengue" not in c.html.lower()

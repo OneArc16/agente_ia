@@ -101,6 +101,7 @@ cumple <b>{e(hito.edad)}</b> y, según el esquema nacional de vacunación (PAI),
 <tr><th style="padding:6px 10px;border:1px solid #d9e2ec;background:#1f4e78;color:#fff;text-align:left">Vacuna</th>
 <th style="padding:6px 10px;border:1px solid #d9e2ec;background:#1f4e78;color:#fff;text-align:left">Lo protege de</th></tr>
 {filas}</table>
+{f'<p style="background:#fff8e1;border-left:4px solid #f0b429;padding:8px 12px">{e(hito.nota.format(quien=quien))}</p>' if hito.nota else ""}
 <p><b>Las vacunas son gratuitas</b> y son la forma más segura de proteger la salud de {e(quien)} frente a
 enfermedades graves, hoy y en el futuro. Aplicarlas a tiempo evita complicaciones, hospitalizaciones y
 contagios a otros niños de la familia.</p>
@@ -119,6 +120,7 @@ envía a los afiliados de nuestra IPS para recordar el esquema de vacunación.</
         f"Hola, familia de {quien}.\n"
         f"El {fecha_larga(fecha_hito)} cumple {hito.edad} y le corresponden estas vacunas:\n"
         + "".join(f"- {v.nombre} ({v.dosis}): protege de {v.protege_de}.\n" for v in hito.vacunas)
+        + (f"{hito.nota.format(quien=quien)}\n" if hito.nota else "")
         + "Las vacunas son gratuitas y protegen su salud de enfermedades graves, hoy y en el futuro.\n"
         f"Le esperamos en IPS SISM, {DIRECCION}.\n"
         f"Horario de vacunación: {HORARIO}.\n"

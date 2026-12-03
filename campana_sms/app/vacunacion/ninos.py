@@ -1,4 +1,4 @@
-"""Children to remind: PyM capitated + ACTIVO, born in the last 6 years, with an email on file."""
+"""Children to remind: PyM capitated + ACTIVO, young enough for some schedule milestone."""
 
 import re
 from dataclasses import dataclass
@@ -8,6 +8,7 @@ from sqlalchemy import Engine, bindparam, text
 
 from app.candidatos import _como_fecha
 from app.eps import nombre_eps
+from app.vacunacion.esquema import EDAD_MAXIMA_ANIOS
 
 _EMAIL = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[A-Za-z]{2,}$")
 
@@ -49,7 +50,8 @@ def correo_valido(*valores: str | None) -> str | None:
 
 
 def seleccionar_ninos(engine: Engine, contratos: list[int], hoy: date) -> list[Nino]:
-    desde = date(hoy.year - 6, hoy.month, min(hoy.day, 28))
+    # one extra year keeps the last milestone's reminder window inside the selection
+    desde = date(hoy.year - EDAD_MAXIMA_ANIOS - 1, hoy.month, min(hoy.day, 28))
     with engine.connect() as conn:
         filas = conn.execute(_SQL_NINOS, {"contratos": contratos, "desde": desde}).mappings()
         ninos: dict[int, Nino] = {}

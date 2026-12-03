@@ -77,11 +77,12 @@ def test_report_email_has_every_vaccine_row_and_eps_columns():
         "Fiebre amarilla",
         "Hepatitis A",
         "DPT",
+        "Dengue (tetravalente)",
         "Correos que fallaron: <b>1</b>",
     ):
         assert texto in c.html, texto
     filas_vacuna = sum(len(h.vacunas) for h in ESQUEMA)
-    assert filas_vacuna == 26
+    assert filas_vacuna == 29  # 26 under-5 doses + 3 dengue milestones
     assert c.html.count("<tr>") == 1 + filas_vacuna + 1  # header + vaccine/dose rows + totals
     fila = c.html[c.html.index(">Rotavirus<") :]
     assert [fila.split(">")[i].split("<")[0] for i in (5, 7, 10)] == ["2", "1", "3"]

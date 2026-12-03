@@ -1,8 +1,11 @@
-"""PAI Colombia schedule for children under 5, as reminder milestones.
+"""PAI Colombia schedule for children, as reminder milestones.
 
-Source: docs/Esquema_Vacunacion_Menores_5_Anos_PAI_Colombia.xlsx. Each milestone uses the standard
-target age of its range (e.g. "1.5 a 2 Meses" -> 2 months). Excluded on purpose: newborn doses
-(applied at birth) and the measles-rubella "dosis cero" (depends on a temporary circular).
+Sources: docs/Esquema_Vacunacion_Menores_5_Anos_PAI_Colombia.xlsx (under 5) and the MinSalud
+staggered introduction of the dengue vaccine (2026, prioritized municipalities including Santa
+Marta): two doses three months apart from 9 years; 10-year-olds included by IPS SISM decision.
+Each milestone uses the standard target age of its range (e.g. "1.5 a 2 Meses" -> 2 months).
+Excluded on purpose: newborn doses (applied at birth) and the measles-rubella "dosis cero"
+(depends on a temporary circular).
 """
 
 from dataclasses import dataclass
@@ -21,6 +24,7 @@ class Hito:
     meses: int  # age in months at which the vaccines are due
     edad: str  # human label, e.g. "2 meses"
     vacunas: tuple[Vacuna, ...]
+    nota: str = ""  # extra paragraph for the family; {quien} = child's name
 
 
 _PENTA = "Difteria, tos ferina, tétanos, Haemophilus influenzae tipo b y hepatitis B"
@@ -29,6 +33,12 @@ _ROTA = "Diarrea aguda grave por rotavirus"
 _NEUMO = "Neumonía, otitis, meningitis y bacteriemia por neumococo"
 _INFLU = "Infección respiratoria grave por influenza"
 _SRP = "Sarampión, rubéola y paperas"
+_DENGUE = "Dengue causado por los cuatro serotipos del virus (DENV-1, DENV-2, DENV-3 y DENV-4)"
+_NOTA_DENGUE = (
+    "Si {quien} tuvo dengue recientemente, debe esperar tres meses antes de recibir la vacuna. "
+    "El esquema tiene dos dosis con tres meses de diferencia. La vacuna no reemplaza la "
+    "prevención: use repelente y elimine los criaderos de mosquitos en casa."
+)
 
 ESQUEMA: tuple[Hito, ...] = (
     Hito(
@@ -99,4 +109,28 @@ ESQUEMA: tuple[Hito, ...] = (
             Vacuna("Varicela", "Refuerzo", "Varicela"),
         ),
     ),
+    Hito(
+        "9a",
+        108,
+        "9 años",
+        (Vacuna("Dengue (tetravalente)", "Primera dosis", _DENGUE),),
+        _NOTA_DENGUE,
+    ),
+    Hito(
+        "9a3m",
+        111,
+        "9 años y 3 meses",
+        (Vacuna("Dengue (tetravalente)", "Segunda dosis", _DENGUE),),
+        _NOTA_DENGUE,
+    ),
+    Hito(
+        "10a",
+        120,
+        "10 años",
+        (Vacuna("Dengue (tetravalente)", "Dos dosis, si aún no completa el esquema", _DENGUE),),
+        _NOTA_DENGUE,
+    ),
 )
+
+# Oldest milestone, in years (rounded up): children older than this are not selected.
+EDAD_MAXIMA_ANIOS = -(-max(h.meses for h in ESQUEMA) // 12)

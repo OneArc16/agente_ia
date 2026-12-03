@@ -46,13 +46,13 @@ Todos los días, a `VACUNACION_HORA` (07:00, hora de Bogotá), envía un correo 
 
 | Regla | Criterio |
 |---|---|
-| Población | Contratos PyM `1125`, `1124`, `1118` + `usuarios.Estado = 'ACTIVO'`, nacidos en los últimos 6 años |
+| Población | Contratos PyM `1125`, `1124`, `1118` + `usuarios.Estado = 'ACTIVO'`, nacidos en los últimos 11 años (hasta el hito de 10 años) |
 | Correo | `usuarios.email` (si no es válido, `usuarios.CorreoElectrónico`) |
 | Cuándo | Desde 7 días antes de la edad objetivo hasta ese mismo día (si el proceso no corre un día, envía al siguiente) |
 | Una sola vez | Cada niño recibe un correo por hito; si el envío falla, se reintenta al día siguiente |
 | Prioridad | Vacunación siempre envía y registra cada correo en el log compartido de `notificaciones` (`NOTIFICACIONES_DB_PATH`); demanda inducida espera 7 días para escribir a esa dirección |
 
-**Hitos** (edad objetivo de cada rango del esquema `docs/Esquema_Vacunacion_Menores_5_Anos_PAI_Colombia.xlsx`): 2, 4, 6, 7, 9, 12 y 18 meses; influenza anual a los 2, 3 y 4 años; cierre a los 5 años. No se incluyen las dosis del recién nacido (se aplican al nacer) ni la dosis cero de sarampión-rubéola (depende de circular vigente). Se editan en `app/vacunacion/esquema.py`.
+**Hitos** (edad objetivo de cada rango del esquema `docs/Esquema_Vacunacion_Menores_5_Anos_PAI_Colombia.xlsx`): 2, 4, 6, 7, 9, 12 y 18 meses; influenza anual a los 2, 3 y 4 años; cierre a los 5 años. **Dengue (tetravalente)**, protege contra los cuatro serotipos del virus: primera dosis a los 9 años, segunda a los 9 años y 3 meses (el esquema es de dos dosis con tres meses de diferencia) y recordatorio a los 10 años para quien aún no complete el esquema. Según MinSalud (introducción escalonada 2026), Santa Marta es municipio priorizado; los lineamientos nacionales hablan de 9 años cumplidos o cuarto de primaria, y la inclusión de los 10 años es decisión de IPS SISM. El correo de dengue recuerda esperar tres meses si el niño tuvo dengue recientemente y que la vacuna no reemplaza la prevención. No se incluyen las dosis del recién nacido (se aplican al nacer) ni la dosis cero de sarampión-rubéola (depende de circular vigente). Se editan en `app/vacunacion/esquema.py`.
 
 No hay acceso a PAIWEB, así que el correo dice que las vacunas "le corresponden" e invita a ignorarlo si ya se aplicaron.
 
