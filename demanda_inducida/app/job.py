@@ -3,6 +3,7 @@
     python -m app.job --once            # run now (DRY_RUN=true by default: counts only)
     python -m app.job --once --limite 20
     python -m app.job --reporte         # weekly results email now (previous 7 days)
+    (each run, --once included, ends with the day's statistics email: life course x insurer)
     python -m app.job                   # scheduler: business days at HORA_ENVIO (Bogota),
                                         # weekly results on Mondays at HORA_REPORTE
 
@@ -37,6 +38,7 @@ from notificaciones.tokens import hash_email
 from app.brevo import ClienteBrevo
 from app.config import Settings, get_settings
 from app.db import make_engine_solo_lectura
+from app.estadistica import enviar_estadistica_del_dia
 from app.mensajes import construir_correo, construir_correo_familia
 from app.pacientes import Paciente, cupos_libres, seleccionar
 from app.registro import Historial, Registro
@@ -309,6 +311,8 @@ def main(argv: list[str] | None = None) -> int:
             ejecutar(settings, engine, cliente, registro, limite)
         except Exception:
             logger.exception("ALERT induced demand run failed")
+        # Right after the day's emails: statistics by life course and insurer
+        enviar_estadistica_del_dia(settings, registro, cliente, datetime.now(UTC))
 
     def reporte() -> None:
         notif = notificaciones_de(settings)
@@ -320,6 +324,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if estado == "failed" else 0
     if args.once:
         ejecutar(settings, engine, cliente, registro, limite)
+        enviar_estadistica_del_dia(settings, registro, cliente, datetime.now(UTC))
         return 0
     hora, minuto = (int(x) for x in settings.hora_envio.split(":"))
     scheduler = BlockingScheduler(timezone=zona)

@@ -6,7 +6,7 @@ A family email produces one row per listed patient with the same message id.
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 
@@ -33,6 +33,10 @@ class Registro:
             self._conn.execute("ALTER TABLE envios ADD COLUMN paso INTEGER NOT NULL DEFAULT 1")
         self._conn.execute(
             "CREATE INDEX IF NOT EXISTS ix_envios ON envios (id_usuario, enviado_en)"
+        )
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS estadisticas_diarias "
+            "(dia TEXT PRIMARY KEY, enviado_en TEXT)"
         )
 
     def historial(self, anio: int) -> dict[int, Historial]:
@@ -69,6 +73,29 @@ class Registro:
             (desde.astimezone(UTC).isoformat(), hasta.astimezone(UTC).isoformat()),
         )
         return [(i, datetime.fromisoformat(t), m, p, bool(ok)) for i, t, m, p, ok in filas]
+
+    def detalle_entre(
+        self, desde: datetime, hasta: datetime
+    ) -> list[tuple[str, str, str | None, int, bool]]:
+        """(curso, eps, message_id, paso, ok) of every attempt in [desde, hasta)."""
+        filas = self._conn.execute(
+            "SELECT curso, COALESCE(eps, 'SIN EPS'), message_id, paso, ok FROM envios "
+            "WHERE enviado_en >= ? AND enviado_en < ? ORDER BY id",
+            (desde.astimezone(UTC).isoformat(), hasta.astimezone(UTC).isoformat()),
+        )
+        return [(c, e, m, p, bool(ok)) for c, e, m, p, ok in filas]
+
+    def estadistica_enviada(self, dia: date) -> bool:
+        fila = self._conn.execute(
+            "SELECT 1 FROM estadisticas_diarias WHERE dia = ?", (dia.isoformat(),)
+        ).fetchone()
+        return fila is not None
+
+    def marcar_estadistica(self, dia: date, cuando: datetime) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO estadisticas_diarias (dia, enviado_en) VALUES (?, ?)",
+            (dia.isoformat(), cuando.astimezone(UTC).isoformat()),
+        )
 
     def registrar(
         self,

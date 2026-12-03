@@ -1,0 +1,182 @@
+"""Daily statistics email of the induced-demand emails (valoración integral), sent right after
+the day's run: rows = life course, columns = insurer (PyM EPS), cell = patients invited.
+
+A family email lists several patients, so it counts once in each patient's life course; the
+"Correos enviados" row counts emails. Only counts, no patient data.
+"""
+
+import html
+import logging
+from collections import Counter
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
+from app.brevo import ClienteBrevo
+from app.config import Settings
+from app.eps import EPS_PYM
+from app.mensajes import Correo, _banner
+
+logger = logging.getLogger(__name__)
+
+CURSOS_ETIQUETA = {
+    "primera_infancia": "Primera infancia (0 a 5 años)",
+    "infancia": "Infancia (6 a 11 años)",
+    "adolescencia": "Adolescencia (12 a 17 años)",
+    "juventud": "Juventud (18 a 28 años)",
+    "adultez": "Adultez (29 a 59 años)",
+    "vejez": "Vejez (60 años y más)",
+}
+_DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+_MESES = (
+    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+    "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+)  # fmt: skip
+_TH = "padding:6px 8px;border:1px solid #d9e2ec;background:#1f4e78;color:#fff;text-align:left"
+_TD = "padding:6px 8px;border:1px solid #d9e2ec"
+_NUM = _TD + ";text-align:right"
+
+
+def fecha_larga(dia: date) -> str:
+    return f"{_DIAS[dia.weekday()]} {dia.day} de {_MESES[dia.month - 1]} de {dia.year}"
+
+
+@dataclass(frozen=True)
+class Estadisticas:
+    dia: date
+    pacientes: Counter  # (curso, eps) -> patients invited in a successful email
+    correos: int  # successful emails (a family email counts once)
+    correos_eps: Counter  # eps -> successful emails
+    por_paso: Counter  # step -> successful emails
+    fallidos: int  # failed emails
+    columnas: list[str]  # insurer columns, PyM EPS first
+
+    def total(self, eps: str | None = None, curso: str | None = None) -> int:
+        return sum(
+            n
+            for (c, e), n in self.pacientes.items()
+            if (eps is None or e == eps) and (curso is None or c == curso)
+        )
+
+
+def calcular(filas: list[tuple[str, str, str | None, int, bool]], dia: date) -> Estadisticas:
+    """filas: (curso, eps, message_id, paso, ok) of the day's attempts (one per patient)."""
+    pacientes: Counter = Counter()
+    correos: dict[str, tuple[str, int]] = {}  # message -> (eps, step) of its first patient
+    fallidos: set[str] = set()
+    for n, (curso, eps, message_id, paso, ok) in enumerate(filas):
+        clave = message_id or f"sin-id-{n}"
+        if not ok:
+            fallidos.add(clave)
+            continue
+        pacientes[(curso, eps)] += 1
+        correos.setdefault(clave, (eps, paso))
+    extra = sorted({e for _, e in pacientes} - set(EPS_PYM.values()))
+    return Estadisticas(
+        dia=dia,
+        pacientes=pacientes,
+        correos=len(correos),
+        correos_eps=Counter(e for e, _ in correos.values()),
+        por_paso=Counter(p for _, p in correos.values()),
+        fallidos=len(fallidos),
+        columnas=list(EPS_PYM.values()) + extra,
+    )
+
+
+def construir(
+    est: Estadisticas, cabecera_url: str | None = None, pie_url: str | None = None
+) -> Correo:
+    e = html.escape
+    asunto = (
+        "Demanda inducida Valoración Integral – correos enviados – "
+        f"{fecha_larga(est.dia)} – {est.correos}"
+    )
+    encabezado = "".join(f'<th style="{_TH}">{e(c)}</th>' for c in est.columnas)
+    filas = []
+    for curso, etiqueta in CURSOS_ETIQUETA.items():
+        celdas = "".join(
+            f'<td style="{_NUM}">{est.pacientes[(curso, c)]}</td>' for c in est.columnas
+        )
+        filas.append(
+            f'<tr><td style="{_TD}">{e(etiqueta)}</td>{celdas}'
+            f'<td style="{_NUM}"><b>{est.total(curso=curso)}</b></td></tr>'
+        )
+    pacientes = "".join(f'<td style="{_NUM}"><b>{est.total(c)}</b></td>' for c in est.columnas)
+    correos = "".join(f'<td style="{_NUM}"><b>{est.correos_eps[c]}</b></td>' for c in est.columnas)
+    pasos = (
+        f"Invitaciones: <b>{est.por_paso[1]}</b> &nbsp;·&nbsp; "
+        f"Recordatorios: <b>{est.por_paso[2]}</b> &nbsp;·&nbsp; "
+        f"Últimos avisos: <b>{est.por_paso[3]}</b>"
+    )
+    cuerpo = f"""<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f2933;max-width:760px">
+{_banner(cabecera_url, "IPS SISM - Su salud en buenas manos")}
+<div style="padding:0 8px">
+<p>Reporte de correos de inducción a la demanda a la <b>consulta de Valoración Integral</b> enviados el
+<b>{e(fecha_larga(est.dia))}</b> a los pacientes capitados PyM.</p>
+<p style="font-size:18px;margin:8px 0"><b>Correos enviados: {est.correos}</b>
+{"".join(f" &nbsp;·&nbsp; {e(c)}: <b>{est.correos_eps[c]}</b>" for c in est.columnas)}</p>
+<p>{pasos}</p>
+<p>Correos que fallaron: <b>{est.fallidos}</b></p>
+<table style="border-collapse:collapse;margin:10px 0">
+<tr><th style="{_TH}">Curso de vida</th>{encabezado}<th style="{_TH}">Total</th></tr>
+{"".join(filas)}
+<tr><td style="{_TD}"><b>Pacientes invitados</b></td>{pacientes}<td style="{_NUM}"><b>{est.total()}</b></td></tr>
+<tr><td style="{_TD}"><b>Correos enviados</b></td>{correos}<td style="{_NUM}"><b>{est.correos}</b></td></tr>
+</table>
+<p style="color:#52606d;font-size:12px">Cada celda cuenta pacientes invitados. Los pacientes que comparten
+correo reciben un solo correo familiar, que suma en el curso de vida de cada integrante; la fila
+"Correos enviados" cuenta correos.</p>
+</div>
+{_banner(pie_url, "IPS SISM - Cra 19 #26B-53, Los Naranjos")}
+</div>"""
+    lineas = [
+        f"Correos de demanda inducida (Valoración Integral) enviados el {fecha_larga(est.dia)}: "
+        f"{est.correos}"
+    ]
+    lineas += [f"  {c}: {est.correos_eps[c]}" for c in est.columnas]
+    lineas.append(
+        f"Invitaciones: {est.por_paso[1]} | Recordatorios: {est.por_paso[2]} | "
+        f"Últimos avisos: {est.por_paso[3]}"
+    )
+    lineas.append(f"Fallidos: {est.fallidos}")
+    lineas.append("Pacientes invitados por curso de vida:")
+    for curso, etiqueta in CURSOS_ETIQUETA.items():
+        detalle = ", ".join(f"{c} {est.pacientes[(curso, c)]}" for c in est.columnas)
+        lineas.append(f"- {etiqueta}: {detalle}")
+    return Correo(asunto, cuerpo, "\n".join(lineas))
+
+
+def enviar_estadistica_del_dia(
+    settings: Settings, registro, cliente: ClienteBrevo, ahora: datetime
+) -> str:
+    """Send the stats of ``ahora``'s local day once. Returns sent|skipped|failed|dry_run."""
+    zona = ZoneInfo(settings.timezone)
+    dia = ahora.astimezone(zona).date()
+    if registro.estadistica_enviada(dia):
+        logger.info("induced demand stats for %s already sent", dia)
+        return "skipped"
+    inicio = datetime.combine(dia, time.min, tzinfo=zona).astimezone(UTC)
+    est = calcular(registro.detalle_entre(inicio, inicio + timedelta(days=1)), dia)
+    try:
+        destinatarios = settings.destinatarios_reporte
+        if not destinatarios:
+            raise ValueError("no recipients (destinatarios.txt missing or empty)")
+        correo = construir(est, settings.img_cabecera_url, settings.img_pie_url)
+        resultado = cliente.enviar(destinatarios, correo)
+    except Exception as exc:
+        logger.error("ALERT induced demand stats for %s NOT sent: %s", dia, exc)
+        return "failed"
+    if resultado.dry_run:
+        logger.info("DRY_RUN induced demand stats for %s not sent: correos=%d", dia, est.correos)
+        return "dry_run"
+    if not resultado.ok:
+        logger.error("ALERT induced demand stats for %s NOT sent: %s", dia, resultado.error)
+        return "failed"
+    registro.marcar_estadistica(dia, ahora)
+    logger.info(
+        "induced demand stats for %s sent to %d recipients: correos=%d",
+        dia,
+        len(destinatarios),
+        est.correos,
+    )
+    return "sent"

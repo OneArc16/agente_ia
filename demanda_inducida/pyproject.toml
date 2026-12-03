@@ -39,4 +39,5 @@ select = ["E", "F", "I", "UP", "B"]
 "tests/conftest.py" = ["E501"]
 "app/mensajes.py" = ["E501"]  # HTML email template and copy
 "app/reporte.py" = ["E501"]  # HTML email template
+"app/estadistica.py" = ["E501"]  # HTML email template
 "tests/test_demanda.py" = ["E501"]
