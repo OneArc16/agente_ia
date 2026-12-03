@@ -312,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             logger.exception("ALERT induced demand run failed")
         # Right after the day's emails: statistics by life course and insurer
-        enviar_estadistica_del_dia(settings, registro, cliente, datetime.now(UTC))
+        enviar_estadistica_del_dia(settings, registro, cliente, datetime.now(UTC), engine=engine)
 
     def reporte() -> None:
         notif = notificaciones_de(settings)
@@ -324,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if estado == "failed" else 0
     if args.once:
         ejecutar(settings, engine, cliente, registro, limite)
-        enviar_estadistica_del_dia(settings, registro, cliente, datetime.now(UTC))
+        enviar_estadistica_del_dia(settings, registro, cliente, datetime.now(UTC), engine=engine)
         return 0
     hora, minuto = (int(x) for x in settings.hora_envio.split(":"))
     scheduler = BlockingScheduler(timezone=zona)

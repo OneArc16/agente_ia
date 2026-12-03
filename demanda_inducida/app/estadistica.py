@@ -2,20 +2,29 @@
 the day's run: rows = life course, columns = insurer (PyM EPS), cell = patients invited.
 
 A family email lists several patients, so it counts once in each patient's life course; the
-"Correos enviados" row counts emails. Only counts, no patient data.
+"Correos enviados" row counts emails. The body has only counts; the attached Excel lists each
+patient of the day (document, names, birth date, sex, life course, EPS, phone, email, status)
+for the PyM team. DNA Plus is read-only.
 """
 
 import html
 import logging
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
+from io import BytesIO
 from zoneinfo import ZoneInfo
+
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill
+from openpyxl.utils import get_column_letter
+from sqlalchemy import Engine, bindparam, text
 
 from app.brevo import ClienteBrevo
 from app.config import Settings
 from app.eps import EPS_PYM
 from app.mensajes import Correo, _banner
+from app.pacientes import _fecha, correo_valido
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +41,28 @@ _MESES = (
     "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
     "agosto", "septiembre", "octubre", "noviembre", "diciembre",
 )  # fmt: skip
+_SQL_PACIENTES = text(
+    """
+    SELECT IdUsuario, `Tipo_identificación` AS tipo, `Identificación_usuario` AS documento,
+           Primer_nombre, Segundo_nombre, Primer_apellido, Segundo_apellido,
+           Fecha_nacimient, Sexo, `Teléfono` AS telefono, Celular, email,
+           `CorreoElectrónico` AS correo
+    FROM usuarios WHERE IdUsuario IN :ids
+    """
+).bindparams(bindparam("ids", expanding=True))
+COLUMNAS_EXCEL = (
+    "Tipo de documento",
+    "Número de documento",
+    "Nombres y apellidos",
+    "Fecha de nacimiento",
+    "Sexo",
+    "Curso de vida",
+    "EPS",
+    "Teléfono",
+    "Correo",
+    "Estado del correo",
+)
+_ANCHOS = (10, 16, 34, 13, 6, 28, 12, 14, 32, 36)
 _TH = "padding:6px 8px;border:1px solid #d9e2ec;background:#1f4e78;color:#fff;text-align:left"
 _TD = "padding:6px 8px;border:1px solid #d9e2ec"
 _NUM = _TD + ";text-align:right"
@@ -47,7 +78,6 @@ class Estadisticas:
     pacientes: Counter  # (curso, eps) -> patients invited in a successful email
     correos: int  # successful emails (a family email counts once)
     correos_eps: Counter  # eps -> successful emails
-    por_paso: Counter  # step -> successful emails
     fallidos: int  # failed emails
     columnas: list[str]  # insurer columns, PyM EPS first
 
@@ -62,22 +92,21 @@ class Estadisticas:
 def calcular(filas: list[tuple[str, str, str | None, int, bool]], dia: date) -> Estadisticas:
     """filas: (curso, eps, message_id, paso, ok) of the day's attempts (one per patient)."""
     pacientes: Counter = Counter()
-    correos: dict[str, tuple[str, int]] = {}  # message -> (eps, step) of its first patient
+    correos: dict[str, str] = {}  # message -> eps of its first patient
     fallidos: set[str] = set()
-    for n, (curso, eps, message_id, paso, ok) in enumerate(filas):
+    for n, (curso, eps, message_id, _paso, ok) in enumerate(filas):
         clave = message_id or f"sin-id-{n}"
         if not ok:
             fallidos.add(clave)
             continue
         pacientes[(curso, eps)] += 1
-        correos.setdefault(clave, (eps, paso))
+        correos.setdefault(clave, eps)
     extra = sorted({e for _, e in pacientes} - set(EPS_PYM.values()))
     return Estadisticas(
         dia=dia,
         pacientes=pacientes,
         correos=len(correos),
-        correos_eps=Counter(e for e, _ in correos.values()),
-        por_paso=Counter(p for _, p in correos.values()),
+        correos_eps=Counter(correos.values()),
         fallidos=len(fallidos),
         columnas=list(EPS_PYM.values()) + extra,
     )
@@ -103,11 +132,6 @@ def construir(
         )
     pacientes = "".join(f'<td style="{_NUM}"><b>{est.total(c)}</b></td>' for c in est.columnas)
     correos = "".join(f'<td style="{_NUM}"><b>{est.correos_eps[c]}</b></td>' for c in est.columnas)
-    pasos = (
-        f"Invitaciones: <b>{est.por_paso[1]}</b> &nbsp;·&nbsp; "
-        f"Recordatorios: <b>{est.por_paso[2]}</b> &nbsp;·&nbsp; "
-        f"Últimos avisos: <b>{est.por_paso[3]}</b>"
-    )
     cuerpo = f"""<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f2933;max-width:760px">
 {_banner(cabecera_url, "IPS SISM - Su salud en buenas manos")}
 <div style="padding:0 8px">
@@ -115,7 +139,6 @@ def construir(
 <b>{e(fecha_larga(est.dia))}</b> a los pacientes capitados PyM.</p>
 <p style="font-size:18px;margin:8px 0"><b>Correos enviados: {est.correos}</b>
 {"".join(f" &nbsp;·&nbsp; {e(c)}: <b>{est.correos_eps[c]}</b>" for c in est.columnas)}</p>
-<p>{pasos}</p>
 <p>Correos que fallaron: <b>{est.fallidos}</b></p>
 <table style="border-collapse:collapse;margin:10px 0">
 <tr><th style="{_TH}">Curso de vida</th>{encabezado}<th style="{_TH}">Total</th></tr>
@@ -134,10 +157,6 @@ correo reciben un solo correo familiar, que suma en el curso de vida de cada int
         f"{est.correos}"
     ]
     lineas += [f"  {c}: {est.correos_eps[c]}" for c in est.columnas]
-    lineas.append(
-        f"Invitaciones: {est.por_paso[1]} | Recordatorios: {est.por_paso[2]} | "
-        f"Últimos avisos: {est.por_paso[3]}"
-    )
     lineas.append(f"Fallidos: {est.fallidos}")
     lineas.append("Pacientes invitados por curso de vida:")
     for curso, etiqueta in CURSOS_ETIQUETA.items():
@@ -146,8 +165,95 @@ correo reciben un solo correo familiar, que suma en el curso de vida de cada int
     return Correo(asunto, cuerpo, "\n".join(lineas))
 
 
+def _texto(valor) -> str:
+    return " ".join(str(valor or "").split())
+
+
+def filas_excel(engine: Engine, intentos: list[tuple]) -> list[tuple]:
+    """intentos: (id_usuario, curso, eps, message_id, ok, error) -> one Excel row each."""
+    if not intentos:
+        return []
+    ids = sorted({i for i, *_ in intentos})
+    with engine.connect() as conn:
+        pacientes = {
+            int(f["IdUsuario"]): f for f in conn.execute(_SQL_PACIENTES, {"ids": ids}).mappings()
+        }
+    por_correo = Counter(m for _, _, _, m, ok, _ in intentos if ok and m)
+    filas = []
+    for id_usuario, curso, eps, message_id, ok, error in intentos:
+        p = pacientes.get(id_usuario, {})
+        nombres = " ".join(
+            _texto(p.get(k))
+            for k in ("Primer_nombre", "Segundo_nombre", "Primer_apellido", "Segundo_apellido")
+            if _texto(p.get(k))
+        )
+        if not ok:
+            estado = f"No enviado ({error or 'error'})"
+        elif por_correo[message_id] > 1:
+            estado = f"Enviado (correo familiar, {por_correo[message_id]} pacientes)"
+        else:
+            estado = "Enviado"
+        filas.append(
+            (
+                _texto(p.get("tipo")),
+                _texto(p.get("documento")),
+                nombres or f"(paciente {id_usuario} no encontrado)",
+                _fecha(p.get("Fecha_nacimient")),
+                _texto(p.get("Sexo")),
+                CURSOS_ETIQUETA.get(curso, curso),
+                eps,
+                _texto(p.get("telefono")) or _texto(p.get("Celular")),
+                correo_valido(p.get("email"), p.get("correo")) or "",
+                estado,
+            )
+        )
+    return filas
+
+
+def construir_excel(filas: list[tuple]) -> bytes:
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = "Demanda inducida"
+    hoja.append(COLUMNAS_EXCEL)
+    for celda in hoja[1]:
+        celda.font = Font(bold=True, color="FFFFFF")
+        celda.fill = PatternFill("solid", fgColor="1F4E78")
+    for fila in filas:
+        hoja.append(fila)
+        for celda in hoja[hoja.max_row]:
+            if isinstance(celda.value, str) and celda.value[:1] in ("=", "+", "-", "@"):
+                celda.data_type = "s"  # never evaluated as a formula
+            elif isinstance(celda.value, date):
+                celda.number_format = "DD/MM/YYYY"
+    for n, ancho in enumerate(_ANCHOS, 1):
+        hoja.column_dimensions[get_column_letter(n)].width = ancho
+    hoja.freeze_panes = "A2"
+    hoja.auto_filter.ref = f"A1:{get_column_letter(len(COLUMNAS_EXCEL))}{hoja.max_row}"
+    salida = BytesIO()
+    libro.save(salida)
+    return salida.getvalue()
+
+
+def _adjunto(engine: Engine | None, registro, inicio: datetime, dia: date) -> tuple:
+    """Excel of the day's patients; () when nothing to list or DNA Plus fails (ALERT)."""
+    if engine is None:
+        return ()
+    try:
+        filas = filas_excel(engine, registro.pacientes_entre(inicio, inicio + timedelta(days=1)))
+        if not filas:
+            return ()
+        return ((f"demanda_inducida_{dia.isoformat()}.xlsx", construir_excel(filas)),)
+    except Exception as exc:
+        logger.error("ALERT induced demand Excel for %s not built: %s", dia, type(exc).__name__)
+        return ()
+
+
 def enviar_estadistica_del_dia(
-    settings: Settings, registro, cliente: ClienteBrevo, ahora: datetime
+    settings: Settings,
+    registro,
+    cliente: ClienteBrevo,
+    ahora: datetime,
+    engine: Engine | None = None,
 ) -> str:
     """Send the stats of ``ahora``'s local day once. Returns sent|skipped|failed|dry_run."""
     zona = ZoneInfo(settings.timezone)
@@ -162,6 +268,9 @@ def enviar_estadistica_del_dia(
         if not destinatarios:
             raise ValueError("no recipients (destinatarios.txt missing or empty)")
         correo = construir(est, settings.img_cabecera_url, settings.img_pie_url)
+        adjuntos = _adjunto(engine, registro, inicio, dia)
+        if adjuntos:
+            correo = replace(correo, adjuntos=adjuntos)
         resultado = cliente.enviar(destinatarios, correo)
     except Exception as exc:
         logger.error("ALERT induced demand stats for %s NOT sent: %s", dia, exc)

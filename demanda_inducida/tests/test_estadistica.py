@@ -2,10 +2,17 @@
 
 import logging
 from datetime import UTC, date, datetime
+from io import BytesIO
+
+import httpx
+import respx
+from openpyxl import load_workbook
+from sqlalchemy import create_engine, text
+from sqlalchemy.pool import StaticPool
 
 from app.brevo import ResultadoCorreo
 from app.config import Settings
-from app.estadistica import calcular, construir, enviar_estadistica_del_dia
+from app.estadistica import COLUMNAS_EXCEL, calcular, construir, enviar_estadistica_del_dia
 from app.registro import Registro
 
 DIA = date(2026, 12, 3)
@@ -47,7 +54,7 @@ def test_counts_by_life_course_and_insurer():
     assert est.pacientes[("juventud", "FOMAG")] == 1
     assert est.pacientes[("vejez", "FOMAG")] == 0  # failed send is not counted
     assert est.correos == 3 and est.correos_eps == {"COOSALUD": 2, "FOMAG": 1}
-    assert est.fallidos == 1 and dict(est.por_paso) == {1: 2, 2: 1}
+    assert est.fallidos == 1
     assert est.columnas == ["COOSALUD", "FOMAG"]
 
 
@@ -74,6 +81,8 @@ def test_email_has_a_row_per_life_course_and_a_column_per_insurer():
     fila = c.html[c.html.index(">Adultez (29 a 59 años)<") :]
     assert [fila.split(">")[i].split("<")[0] for i in (3, 5, 8)] == ["2", "0", "2"]
     assert "Adultez (29 a 59 años): COOSALUD 2, FOMAG 0" in c.texto
+    for quitado in ("Invitaciones", "Recordatorios", "Últimos avisos"):
+        assert quitado not in c.html and quitado not in c.texto
 
 
 def test_email_has_no_patient_data():
@@ -128,3 +137,117 @@ def test_dry_run_sends_and_marks_nothing(tmp_path):
     s = _settings(tmp_path, dry_run=True)
     assert enviar_estadistica_del_dia(s, reg, ClienteBrevo(s), A_LAS_9) == "dry_run"
     assert not reg.estadistica_enviada(DIA)
+
+
+# ---- Excel with patient data -----------------------------------------------------------------
+
+
+def _engine():
+    eng = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    with eng.begin() as c:
+        c.execute(
+            text(
+                "CREATE TABLE usuarios (IdUsuario INT PRIMARY KEY, `Tipo_identificación` TEXT, "
+                "`Identificación_usuario` TEXT, Primer_nombre TEXT, Segundo_nombre TEXT, "
+                "Primer_apellido TEXT, Segundo_apellido TEXT, Fecha_nacimient DATE, Sexo TEXT, "
+                "`Teléfono` TEXT, Celular TEXT, email TEXT, `CorreoElectrónico` TEXT)"
+            )
+        )
+        c.execute(
+            text(
+                "INSERT INTO usuarios VALUES "
+                "(1,'RC','1100000001','ANA',NULL,'PEREZ',NULL,'2023-03-01','F','','3001112233',"
+                "'Fam@Gmail.com',NULL),"
+                "(8,'CC','1000000008','LUIS','  MARIO','PEREZ','DIAZ','1980-05-05','M',"
+                "'3004445566',NULL,'fam@gmail.com',NULL),"
+                "(2,'CC','1000000002','=CMD()',NULL,'GOMEZ',NULL,'1990-01-15','M','3007778899',"
+                "NULL,'malo','luis@gmail.com'),"
+                "(3,'CC','1000000003','EVA',NULL,'DIAZ',NULL,'1950-03-03','F','3001234567',"
+                "NULL,'eva@gmail.com',NULL)"
+            )
+        )
+    return eng
+
+
+def _excel(correo):
+    ((nombre, contenido),) = correo.adjuntos
+    return nombre, list(load_workbook(BytesIO(contenido)).active.iter_rows(values_only=True))
+
+
+def test_statistics_attach_an_excel_with_one_row_per_patient(tmp_path):
+    cliente = FakeCliente()
+    estado = enviar_estadistica_del_dia(
+        _settings(tmp_path), _registro(), cliente, A_LAS_9, engine=_engine()
+    )
+    assert estado == "sent"
+    nombre, filas = _excel(cliente.enviados[0][1])
+    assert nombre == "demanda_inducida_2026-12-03.xlsx"
+    assert (
+        filas[0]
+        == COLUMNAS_EXCEL
+        == (
+            "Tipo de documento",
+            "Número de documento",
+            "Nombres y apellidos",
+            "Fecha de nacimiento",
+            "Sexo",
+            "Curso de vida",
+            "EPS",
+            "Teléfono",
+            "Correo",
+            "Estado del correo",
+        )
+    )
+    por_doc = {f[1]: f for f in filas[1:]}
+    assert len(filas) == 6  # header + 5 attempts of Dec 3 (Dec 2 excluded)
+    ana = por_doc["1100000001"]
+    assert ana[2] == "ANA PEREZ" and ana[3] == datetime(2023, 3, 1)
+    assert ana[5] == "Primera infancia (0 a 5 años)" and ana[6] == "COOSALUD"
+    assert ana[7] == "3001112233" and ana[8] == "fam@gmail.com"  # Teléfono empty -> Celular
+    assert ana[9] == "Enviado (correo familiar, 2 pacientes)"
+    assert por_doc["1000000008"][2] == "LUIS MARIO PEREZ DIAZ"
+    assert (
+        por_doc["1000000002"][2] == "=CMD() GOMEZ" and por_doc["1000000002"][8] == "luis@gmail.com"
+    )
+    assert por_doc["1000000002"][9] == "Enviado"
+    assert por_doc["1000000003"][9] == "No enviado (invalid_parameter)"
+    cuerpo = cliente.enviados[0][1].html
+    assert "1100000001" not in cuerpo and "ANA" not in cuerpo  # body: counts only
+
+
+def test_statistics_without_attempts_have_no_excel(tmp_path):
+    cliente = FakeCliente()
+    enviar_estadistica_del_dia(
+        _settings(tmp_path), Registro(":memory:"), cliente, A_LAS_9, engine=_engine()
+    )
+    assert cliente.enviados[0][1].adjuntos == ()
+
+
+def test_database_error_sends_statistics_without_excel(tmp_path, caplog):
+    cliente = FakeCliente()
+    estado = enviar_estadistica_del_dia(
+        _settings(tmp_path), _registro(), cliente, A_LAS_9, engine=create_engine("sqlite://")
+    )
+    assert estado == "sent" and cliente.enviados[0][1].adjuntos == ()
+    assert "ALERT" in caplog.text
+
+
+@respx.mock
+def test_brevo_payload_carries_the_attachment():
+    import base64
+    import json
+
+    from app.brevo import BREVO_EMAIL_URL, ClienteBrevo
+    from app.mensajes import Correo
+
+    ruta = respx.post(BREVO_EMAIL_URL).mock(
+        return_value=httpx.Response(201, json={"messageId": "<x>"})
+    )
+    s = Settings(_env_file=None, dry_run=False, brevo_email_api_key="k", email_remitente="p@s.co")
+    ClienteBrevo(s).enviar(["a@s.co"], Correo("A", "<p>h</p>", "t", adjuntos=(("r.xlsx", b"PK"),)))
+    cuerpo = json.loads(ruta.calls[0].request.content)
+    assert cuerpo["attachment"] == [{"name": "r.xlsx", "content": base64.b64encode(b"PK").decode()}]
+    ClienteBrevo(s).enviar("a@s.co", Correo("A", "<p>h</p>", "t"))
+    assert "attachment" not in json.loads(ruta.calls[1].request.content)

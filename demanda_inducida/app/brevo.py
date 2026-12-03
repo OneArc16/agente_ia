@@ -1,5 +1,6 @@
 """Brevo transactional email client (POST /v3/smtp/email, header api-key)."""
 
+import base64
 import logging
 from dataclasses import dataclass
 from datetime import date
@@ -77,6 +78,11 @@ class ClienteBrevo:
             "textContent": correo.texto,
             "tags": [TAG],
         }
+        if correo.adjuntos:
+            cuerpo["attachment"] = [
+                {"name": nombre, "content": base64.b64encode(contenido).decode("ascii")}
+                for nombre, contenido in correo.adjuntos
+            ]
         try:
             for intento in Retrying(
                 stop=stop_after_attempt(self._max_intentos),

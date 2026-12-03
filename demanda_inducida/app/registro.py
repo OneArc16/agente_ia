@@ -85,6 +85,17 @@ class Registro:
         )
         return [(c, e, m, p, bool(ok)) for c, e, m, p, ok in filas]
 
+    def pacientes_entre(
+        self, desde: datetime, hasta: datetime
+    ) -> list[tuple[int, str, str, str | None, bool, str | None]]:
+        """(id_usuario, curso, eps, message_id, ok, error) of every attempt in [desde, hasta)."""
+        filas = self._conn.execute(
+            "SELECT id_usuario, curso, COALESCE(eps, 'SIN EPS'), message_id, ok, error "
+            "FROM envios WHERE enviado_en >= ? AND enviado_en < ? ORDER BY id",
+            (desde.astimezone(UTC).isoformat(), hasta.astimezone(UTC).isoformat()),
+        )
+        return [(i, c, e, m, bool(ok), err) for i, c, e, m, ok, err in filas]
+
     def estadistica_enviada(self, dia: date) -> bool:
         fila = self._conn.execute(
             "SELECT 1 FROM estadisticas_diarias WHERE dia = ?", (dia.isoformat(),)

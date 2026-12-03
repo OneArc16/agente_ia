@@ -41,3 +41,4 @@ select = ["E", "F", "I", "UP", "B"]
 "app/reporte.py" = ["E501"]  # HTML email template
 "app/estadistica.py" = ["E501"]  # HTML email template
 "tests/test_demanda.py" = ["E501"]
+"tests/test_estadistica.py" = ["E501"]

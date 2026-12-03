@@ -145,6 +145,7 @@ class Correo:
     asunto: str
     html: str
     texto: str
+    adjuntos: tuple[tuple[str, bytes], ...] = ()  # (file name, content)
 
 
 def enlace_whatsapp(numero: str, texto: str) -> str:

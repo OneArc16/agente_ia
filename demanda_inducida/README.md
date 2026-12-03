@@ -31,7 +31,9 @@ Las plantillas están en `app/mensajes.py`.
 
 ## Estadística diaria
 
-Justo después de cada envío diario (y al final de `--once`) llega a los correos de `destinatarios.txt` la estadística del día, una sola vez por día: **filas = curso de vida, columnas = aseguradora (COOSALUD, FOMAG)** y en cada cruce los pacientes invitados ese día. Incluye totales por aseguradora, correos enviados (un correo familiar cuenta una vez), invitaciones / recordatorios / últimos avisos y correos fallidos. Solo conteos, sin datos de pacientes. Si falla, se reintenta en la siguiente ejecución del día.
+Justo después de cada envío diario (y al final de `--once`) llega a los correos de `destinatarios.txt` la estadística del día, una sola vez por día: **filas = curso de vida, columnas = aseguradora (COOSALUD, FOMAG)** y en cada cruce los pacientes invitados ese día. Incluye totales por aseguradora, correos enviados (un correo familiar cuenta una vez) y correos fallidos. El cuerpo trae solo conteos. Si falla, se reintenta en la siguiente ejecución del día.
+
+- **Excel adjunto** (`demanda_inducida_AAAA-MM-DD.xlsx`): una fila por paciente invitado ese día, con tipo y número de documento, nombres y apellidos, fecha de nacimiento, sexo, curso de vida, EPS, teléfono (`Teléfono`, si está vacío `Celular`), correo y estado ("Enviado", "Enviado (correo familiar, N pacientes)" o "No enviado (motivo)"). Contiene datos personales: compártalo solo con el equipo autorizado. Si DNA Plus falla, la estadística sale sin Excel y queda una alerta `ALERT`.
 
 ## Reporte semanal de resultados
 
