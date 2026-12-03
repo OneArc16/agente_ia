@@ -80,6 +80,7 @@ def ejecutar(
             settings.whatsapp_texto,
             settings.img_cabecera_url,
             settings.img_pie_url,
+            eps=p.eps,
         )
         resultado = cliente.enviar(p.correo, correo)
         r.por_curso[p.curso] += 1

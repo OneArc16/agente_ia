@@ -14,6 +14,8 @@ Branch: `feat/campana-sms` · Project: `demanda_inducida/` · Test runner: `pyte
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
+| T2 | L4 | inline | done | next |
+| T3 | L4 | — | pending decision | |
 | T1 | S1-S4 | inline | done (pending .env + go-live decision) | next |
 
 ## Log
@@ -21,3 +23,5 @@ Branch: `feat/campana-sms` · Project: `demanda_inducida/` · Test runner: `pyte
 - **L1** (2026-12-03, user): request quoted in S1-S3. Evidence: PyM ACTIVO without VI in 2026: 7,006; with valid email 4,223 (Coosalud 4,034, FOMAG 189). Brevo plan: 5,000 emails/month.
 - **L2** (assumptions, configurable): one email per patient, no resend within 90 days; batches of 150 per business day at 09:00 (~3,000/month); no "gratis" claim (to confirm); no opening hours in the email (not provided).
 - **L3** (evidence, T1): 27 tests pass. Dry run on production 2026-12-03: capitados PyM ACTIVO 7,644, con VI 2026 638, sin correo 2,783, pendientes 4,223 (adultez 2,034, juventud 967, infancia 232, adolescencia 234, primera infancia 166, vejez 590; COOSALUD 4,034, FOMAG 189). At 150/business day ~ 28 business days to cover all.
+- **L4** (2026-12-03, user): previews delivered OK. Changes requested: "el mensaje antes del boton de whatsapp, que diga algo como Agenda tu cita con nuestro asistente virtual AdrianaBOT que esta disponible 24/7 y agregar los horarios de atencion en nuestra sede Lunea a jueves de 7am a 12m y 1pm a 4:30pm y viernes 7am a 12m y 1pm a 4pm, en el correo decirle al afiliado quien es su asegurador y que IPS SISM es su ips de su atencion primaria en salud para evitar desconfianza al paciente pensando de que sea fraude, adicional creanos un enlace donde el usuario nos notifique de que ese correo no corresponde a la persona que lo esta recibiendo y necesitamos solucion para que nos notifique y se genere un listado y nosotros podamos hacer la actualizacion en la bd." -> T2 (AdrianaBOT CTA, opening hours, insurer + primary-care IPS line) inline now; T3 (wrong-recipient link) pending design decision.
+- **L5** (evidence, T2): CTA "AdrianaBOT, nuestro asistente virtual disponible 24/7" (tú/usted/ustedes), opening hours block, trust line with insurer (Coosalud EPS / FOMAG full name) and "IPS de atención primaria en salud" before the button. 39 tests pass.

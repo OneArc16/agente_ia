@@ -214,3 +214,62 @@ def test_brevo_payload_has_tag_and_both_bodies():
 def test_missing_settings_fail_outside_dry_run():
     with pytest.raises(CorreoConfigError):
         ClienteBrevo(_settings(email_remitente=None))
+
+
+# ---- AdrianaBOT, opening hours and insurer (L4) --------------------------------------
+
+HORARIO = (
+    "lunes a jueves de 7:00 a. m. a 12:00 m. y de 1:00 p. m. a 4:30 p. m.; "
+    "viernes de 7:00 a. m. a 12:00 m. y de 1:00 p. m. a 4:00 p. m."
+)
+
+
+@pytest.mark.parametrize("curso", list(PLANTILLAS))
+def test_cta_mentions_adrianabot_24_7_and_hours(curso):
+    c = construir_correo(curso, "Ana", NUM, TXT, eps="COOSALUD")
+    assert "AdrianaBOT, nuestro asistente virtual disponible 24/7" in c.html
+    assert f"Horario de atención en nuestra sede:</b> {HORARIO}" in c.html
+    assert "AdrianaBOT, 24/7" in c.texto and HORARIO in c.texto
+
+
+@pytest.mark.parametrize(
+    ("curso", "esperado"),
+    [
+        (
+            "infancia",
+            "Les escribimos porque IPS SISM es la IPS de atención primaria en salud de Ana, asignada por su asegurador, Coosalud EPS.",
+        ),
+        (
+            "juventud",
+            "Te escribimos porque IPS SISM es tu IPS de atención primaria en salud, asignada por tu asegurador, Coosalud EPS.",
+        ),
+        (
+            "vejez",
+            "Le escribimos porque IPS SISM es su IPS de atención primaria en salud, asignada por su asegurador, Coosalud EPS.",
+        ),
+    ],
+)
+def test_trust_line_names_insurer_and_primary_care_ips(curso, esperado):
+    c = construir_correo(curso, "Ana", NUM, TXT, eps="COOSALUD")
+    assert esperado in c.html and esperado in c.texto
+    assert c.html.index(esperado) < c.html.index("Dar click aquí")
+
+
+def test_trust_line_for_fomag_uses_full_name():
+    c = construir_correo("adultez", "Ana", NUM, TXT, eps="FOMAG")
+    assert "FOMAG (Fondo Nacional de Prestaciones Sociales del Magisterio)" in c.html
+
+
+def test_no_trust_line_when_insurer_unknown():
+    assert (
+        "Le escribimos porque"
+        not in construir_correo("adultez", "Ana", NUM, TXT, eps="SIN EPS").html
+    )
+
+
+def test_run_passes_the_patient_insurer(engine):
+    cliente = FakeCliente()
+    _correr(engine, cliente)
+    por_destino = {d: c.html for d, c in cliente.enviados}
+    assert "Coosalud EPS" in por_destino["luis@gmail.com"]
+    assert "FOMAG (Fondo Nacional" in por_destino["juan@hotmail.com"]
