@@ -9,7 +9,7 @@ User=sism
 Group=sism
 WorkingDirectory=/opt/sism/agente_ia/reporte_atenciones
 ExecStart=/opt/sism/agente_ia/reporte_atenciones/.venv/bin/python -m app.jobs
-Restart=on-failure
+Restart=always
 RestartSec=30
 Environment=TZ=America/Bogota
 # The app reads .env from WorkingDirectory (do not use EnvironmentFile: inline comments in .env break it)

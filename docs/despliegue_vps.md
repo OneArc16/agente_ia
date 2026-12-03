@@ -125,6 +125,9 @@ sudo apt install -y caddy
 sudo cp /opt/sism/agente_ia/deploy/caddy/Caddyfile /etc/caddy/Caddyfile
 # Editar el dominio si no es notificaciones.sism.com.co
 sudo systemctl reload caddy
+# Reinicio automático si Caddy se cae (el paquete no lo trae)
+sudo install -D -m 644 /opt/sism/agente_ia/deploy/caddy/restart.conf /etc/systemd/system/caddy.service.d/restart.conf
+sudo systemctl daemon-reload
 ```
 
 Caddy obtiene y renueva el certificado solo (el DNS del paso 1 debe estar apuntando ya a la VPS).
