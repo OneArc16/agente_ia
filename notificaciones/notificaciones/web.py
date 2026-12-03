@@ -31,6 +31,7 @@ CORAL = "#FF6969"
 ACERO_OSCURO = "#295273"
 TEXTO = "#303030"
 CORREO_SIAU = "citasmedicas@sism.com.co"
+WHATSAPP_ASESORES = "573205184998"  # shown as 320 518 4998
 
 _ICONOS = {
     "pregunta": f'<svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="{PRIMARIO}"/><path d="M14 17h20v14H14z" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><path d="M14 17l10 8 10-8" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/></svg>',
@@ -70,7 +71,7 @@ footer a{{color:#fff}}
 <header><img src="/static/sism-logo.png" alt="IPS SISM - Servicios Integrales de Salud del Magdalena. Su salud en buenas manos"></header>
 <div class="franja"></div>
 <main><div class="tarjeta">{_ICONOS[icono]}<h1>{html.escape(titulo)}</h1>{cuerpo}</div></main>
-<footer><b>IPS SISM</b> · Servicios Integrales de Salud del Magdalena<br>Cra 19 #26B-53, Los Naranjos · <a href="mailto:{CORREO_SIAU}">{CORREO_SIAU}</a></footer>
+<footer><b>IPS SISM</b> · Servicios Integrales de Salud del Magdalena<br>Cra 19 #26B-53, Los Naranjos · <a href="mailto:{CORREO_SIAU}">{CORREO_SIAU}</a><br>WhatsApp asesores: <a href="https://wa.me/{WHATSAPP_ASESORES}" target="_blank" rel="noopener">320 518 4998</a></footer>
 </body></html>"""
 
 
@@ -79,7 +80,7 @@ _INVALIDO = _pagina(
     "<p>Este enlace no es válido o está incompleto.</p>"
     '<p class="nota">Si recibió un correo de IPS SISM que no es para usted, use el enlace '
     "<b>“Avísenos aquí”</b> que aparece al final de ese correo.</p>"
-    f'<p class="contacto">O puede escribirnos al correo de Atención al Usuario: <a href="mailto:{CORREO_SIAU}">{CORREO_SIAU}</a></p>',
+    f'<p class="contacto">O puede escribirnos al correo de Atención al Usuario: <a href="mailto:{CORREO_SIAU}">{CORREO_SIAU}</a><br>o al WhatsApp de nuestros asesores: <a href="https://wa.me/{WHATSAPP_ASESORES}" target="_blank" rel="noopener">320 518 4998</a></p>',
     "error",
 )
 
@@ -89,7 +90,7 @@ _INICIO = _pagina(
     "les corresponde.</p>"
     '<p class="nota">Para avisarnos, use el enlace <b>“Avísenos aquí”</b> que aparece al final '
     "del correo que recibió.</p>"
-    f'<p class="contacto">O puede escribirnos al correo de Atención al Usuario: <a href="mailto:{CORREO_SIAU}">{CORREO_SIAU}</a></p>',
+    f'<p class="contacto">O puede escribirnos al correo de Atención al Usuario: <a href="mailto:{CORREO_SIAU}">{CORREO_SIAU}</a><br>o al WhatsApp de nuestros asesores: <a href="https://wa.me/{WHATSAPP_ASESORES}" target="_blank" rel="noopener">320 518 4998</a></p>',
     "pregunta",
 )
 
@@ -130,7 +131,7 @@ def create_app(settings: Settings | None = None, almacen: Almacen | None = None)
             "<b>Atención al Usuario</b> corregirá el registro.</p>"
             f'<form method="post" action="/r/{html.escape(token, quote=True)}">'
             '<button type="submit">Confirmar: este correo no es para mí</button></form>'
-            f'<p class="contacto">O puede escribirnos al correo de Atención al Usuario: <a href="mailto:{CORREO_SIAU}">{CORREO_SIAU}</a></p>'
+            f'<p class="contacto">O puede escribirnos al correo de Atención al Usuario: <a href="mailto:{CORREO_SIAU}">{CORREO_SIAU}</a><br>o al WhatsApp de nuestros asesores: <a href="https://wa.me/{WHATSAPP_ASESORES}" target="_blank" rel="noopener">320 518 4998</a></p>'
             "<small>No le pediremos datos personales, contraseñas ni pagos.</small>"
         )
         return HTMLResponse(_pagina("¿Este correo no es para usted?", cuerpo, "pregunta"))

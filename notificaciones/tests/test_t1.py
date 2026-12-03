@@ -172,3 +172,12 @@ def test_confirmation_page_offers_siau_email(web):
     assert r.text.index("Confirmar: este correo no es para mí") < r.text.index(
         "citasmedicas@sism.com.co"
     )
+
+
+@pytest.mark.parametrize("ruta", ["/", "/r/invalido", "/r/" + firmar(10, "a@b.co", "di", SECRETO)])
+def test_pages_offer_advisors_whatsapp(web, ruta):
+    cliente, _ = web
+    r = cliente.get(ruta)
+    assert "o al WhatsApp de nuestros asesores" in r.text
+    assert r.text.count('href="https://wa.me/573205184998"') == 2  # contact block + footer
+    assert "320 518 4998" in r.text
