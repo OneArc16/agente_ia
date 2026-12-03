@@ -67,7 +67,11 @@ Variables: `BREVO_EMAIL_API_KEY` (clave con "Emails transaccionales"), `EMAIL_RE
 
 Justo después de cada ejecución diaria del recordatorio, se envía un correo con las **estadísticas de correos enviados ese día por vacuna del esquema**, con una **columna por EPS del contrato PyM** (COOSALUD, FOMAG) y el total. Incluye cuántos correos fallaron. El cuerpo del correo trae solo conteos.
 
-- **Excel adjunto** (`recordatorios_vacunacion_AAAA-MM-DD.xlsx`): una fila por niño al que se le escribió ese día, con tipo y número de documento, nombres y apellidos, fecha de nacimiento, sexo, EPS, teléfono (`Teléfono`, si está vacío `Celular`), correo, edad del esquema, **vacunas a aplicar** y estado del correo. Contiene datos personales: compártalo solo con el equipo de vacunación. No se adjunta en días sin envíos; si DNA Plus falla, el reporte sale sin Excel y queda una alerta `ALERT`.
+- **Excel adjunto** (`recordatorios_vacunacion_AAAA-MM-DD.xlsx`): una fila por niño al que se le escribió ese día, con tipo y número de documento, nombres y apellidos, fecha de nacimiento, sexo, EPS, teléfono (`Teléfono`, si está vacío `Celular`), correo, edad del esquema, **vacunas a aplicar** y estado del correo. Contiene datos personales: compártalo solo con el equipo de vacunación. No se adjunta si no hay nada que listar; si DNA Plus falla, el reporte sale sin Excel y queda una alerta `ALERT`.
+- El Excel también lista, para llamarlos por teléfono:
+  - **Niños sin correo**: les toca un hito del esquema pero no tienen correo válido. Cada niño aparece una sola vez por hito (el día en que el proceso lo detecta por primera vez).
+  - **Correos rebotados**: recordatorios de los últimos 7 días que Brevo reporta como rebote definitivo, temporal, bloqueado o inválido. Los rebotes llegan después del envío, por eso aparecen en el reporte del día siguiente. Cada rebote aparece una sola vez; si el reporte falla, se repite en el siguiente.
+  - El cuerpo del correo muestra cuántos hay de cada uno.
 
 - Destinatarios: `destinatarios.txt` (un correo por línea, `#` para comentarios; no se sube a git). Se relee en cada envío; si tiene un correo inválido o no existe, no se envía y queda una alerta `ALERT`.
 - Se envía una vez por día, aunque el total sea 0 (`REPORTE_SOLO_CON_ENVIOS=true` para omitirlo en días sin envíos).

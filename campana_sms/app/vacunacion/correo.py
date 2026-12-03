@@ -21,6 +21,8 @@ from app.vacunacion.esquema import Hito
 
 logger = logging.getLogger(__name__)
 
+BREVO_EVENTS_URL = "https://api.brevo.com/v3/smtp/statistics/events"
+TIPOS_REBOTE = ("hardBounces", "softBounces", "blocked", "invalid")
 BREVO_EMAIL_URL = "https://api.brevo.com/v3/smtp/email"
 DIRECCION = "Cra 19 #26B-53, Los Naranjos"
 HORARIO = "lunes a viernes de 8:00 a. m. a 12:00 m. y de 1:00 p. m. a 4:00 p. m."
@@ -223,3 +225,36 @@ class ClienteCorreoBrevo:
         except (ValueError, AttributeError):
             message_id = None
         return ResultadoCorreo(ok=True, http_status=r.status_code, message_id=message_id)
+
+    def rebotes(self, desde: date, hasta: date) -> list[tuple[str, str]] | None:
+        """(messageId, bounce type) of vaccination emails between two dates.
+
+        None when Brevo cannot be read (no API key, HTTP or network error).
+        """
+        if not self._s.brevo_email_api_key:
+            return None
+        salida: list[tuple[str, str]] = []
+        for tipo in TIPOS_REBOTE:
+            try:
+                r = self._http.get(
+                    BREVO_EVENTS_URL,
+                    params={
+                        "tags": "vacunacion",
+                        "event": tipo,
+                        "startDate": desde.isoformat(),
+                        "endDate": hasta.isoformat(),
+                        "limit": 2500,
+                    },
+                    headers={
+                        "api-key": self._s.brevo_email_api_key.get_secret_value(),
+                        "accept": "application/json",
+                    },
+                )
+                if not r.is_success:
+                    logger.warning("brevo bounces unavailable: %s", _codigo(r))
+                    return None
+                eventos = r.json().get("events") or []
+            except (httpx.TransportError, ValueError, AttributeError):
+                return None
+            salida += [(e["messageId"], tipo) for e in eventos if e.get("messageId")]
+        return salida

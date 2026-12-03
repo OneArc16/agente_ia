@@ -368,3 +368,29 @@ def test_job_logs_each_sent_email_in_the_shared_contact_log(engine_ninos, tmp_pa
     ejecutar(s, engine_ninos, FakeCorreo(), RegistroVacunacion(":memory:"), reloj=lambda: A_LAS_7)
     contactados = Almacen(db).contactados_desde(A_LAS_7 - timedelta(minutes=1))
     assert hash_email("mama@gmail.com") in contactados
+
+
+def test_children_without_email_are_recorded_once_per_milestone(engine_ninos):
+    from datetime import timedelta
+
+    reg = RegistroVacunacion(":memory:")
+    for dias in (0, 1):  # still inside the reminder window the next day
+        ejecutar(
+            _settings(),
+            engine_ninos,
+            FakeCorreo(),
+            reg,
+            reloj=lambda d=dias: A_LAS_7 + timedelta(days=d),
+        )
+    inicio = A_LAS_7.replace(hour=5)
+    assert reg.sin_correo_entre(inicio, inicio + timedelta(days=1)) == [(23, "2m", "COOSALUD")]
+    assert reg.sin_correo_entre(inicio + timedelta(days=1), inicio + timedelta(days=2)) == []
+
+
+def test_dry_run_does_not_record_children_without_email(engine_ninos):
+    from datetime import timedelta
+
+    reg = RegistroVacunacion(":memory:")
+    ejecutar(_settings(dry_run=True), engine_ninos, FakeCorreo(), reg, reloj=lambda: A_LAS_7)
+    inicio = A_LAS_7.replace(hour=5)
+    assert reg.sin_correo_entre(inicio, inicio + timedelta(days=1)) == []

@@ -20,12 +20,17 @@ A_LAS_7 = datetime(2026, 12, 2, 12, 5, tzinfo=UTC)  # 07:05 Bogota
 
 
 class FakeCorreo:
-    def __init__(self):
+    def __init__(self, rebotes=(), resultado=None):
         self.enviados = []
+        self._rebotes = list(rebotes)
+        self._resultado = resultado
+
+    def rebotes(self, desde, hasta):
+        return self._rebotes
 
     def enviar(self, destino, correo):
         self.enviados.append((destino, correo))
-        return ResultadoCorreo(ok=True, message_id="<m>")
+        return self._resultado or ResultadoCorreo(ok=True, message_id="<m>")
 
 
 def _engine():
@@ -160,3 +165,112 @@ def test_brevo_payload_without_attachment_is_unchanged(tmp_path):
     )
     ClienteCorreoBrevo(_settings(tmp_path)).enviar("a@sism.com.co", Correo("A", "<p>h</p>", "t"))
     assert "attachment" not in json.loads(ruta.calls[0].request.content)
+
+
+# ---- children without email and bounced emails ---------------------------------------------
+
+
+def _registro_completo():
+    reg = _registro()
+    reg.registrar_sin_correo(3, "4m", "COOSALUD", A_LAS_7)
+    return reg
+
+
+def _engine_con_tres():
+    eng = _engine()
+    with eng.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO usuarios VALUES (3,'RC','1100000003','EVA',NULL,'DIAZ',NULL,"
+                "'2026-08-02','F','3007778899',NULL,'sin-correo',NULL),"
+                "(9,'RC','1100000009','LEO',NULL,'MORA',NULL,'2026-08-01','M','3001234567',"
+                "NULL,'leo@gmial.com',NULL)"
+            )
+        )
+    return eng
+
+
+def test_excel_lists_children_without_email_and_bounced_emails(tmp_path):
+    correo = FakeCorreo(rebotes=[("<b>", "hardBounces")])
+    reg = _registro_completo()
+    estado = enviar_reporte_del_dia(
+        _settings(tmp_path), reg, correo, A_LAS_7, engine=_engine_con_tres()
+    )
+    assert estado == "sent"
+    _, filas = _excel(correo.enviados[0][1])
+    por_doc = {f[1]: f for f in filas[1:]}
+    assert len(por_doc) == 4
+    eva = por_doc["1100000003"]
+    assert eva[6] == "3007778899" and not eva[7] and eva[8] == "4 meses"
+    assert "Pentavalente (Segunda dosis)" in eva[9]
+    assert eva[10] == "Sin correo registrado"
+    leo = por_doc["1100000009"]  # emailed Dec 1 (message <b>), bounced
+    assert leo[7] == "leo@gmial.com" and leo[10].startswith("Rebotó")
+    cuerpo = correo.enviados[0][1]
+    assert (
+        "Niños sin correo: <b>1</b>" in cuerpo.html and "Correos rebotados: <b>1</b>" in cuerpo.html
+    )
+
+
+def test_bounces_are_listed_once(tmp_path):
+    reg = _registro_completo()
+    s = _settings(tmp_path)
+    enviar_reporte_del_dia(
+        s, reg, FakeCorreo([("<b>", "hardBounces")]), A_LAS_7, engine=_engine_con_tres()
+    )
+    otro = FakeCorreo([("<b>", "hardBounces")])
+    manana = A_LAS_7.replace(day=3)
+    enviar_reporte_del_dia(s, reg, otro, manana, engine=_engine_con_tres())
+    assert otro.enviados[0][1].adjuntos == ()  # nothing new to list on Dec 3
+
+
+def test_bounces_are_listed_again_if_the_report_failed(tmp_path):
+    reg = _registro_completo()
+    s = _settings(tmp_path)
+    fallo = FakeCorreo([("<b>", "hardBounces")], ResultadoCorreo(ok=False, error="x"))
+    assert enviar_reporte_del_dia(s, reg, fallo, A_LAS_7, engine=_engine_con_tres()) == "failed"
+    otro = FakeCorreo([("<b>", "hardBounces")])
+    enviar_reporte_del_dia(s, reg, otro, A_LAS_7.replace(day=3), engine=_engine_con_tres())
+    _, filas = _excel(otro.enviados[0][1])
+    assert [f[1] for f in filas[1:]] == ["1100000009"]
+
+
+def test_unknown_bounces_and_unavailable_brevo_are_ignored(tmp_path):
+    correo = FakeCorreo(rebotes=[("<otro>", "hardBounces")])  # e.g. a report email
+    enviar_reporte_del_dia(
+        _settings(tmp_path), _registro_completo(), correo, A_LAS_7, engine=_engine_con_tres()
+    )
+    _, filas = _excel(correo.enviados[0][1])
+    assert len(filas) == 4  # header + 2 sends + 1 without email
+
+
+@respx.mock
+def test_brevo_bounces_query_each_bounce_type_by_tag(tmp_path):
+    from app.vacunacion.correo import BREVO_EVENTS_URL
+
+    def responder(request):
+        tipo = request.url.params["event"]
+        eventos = [{"messageId": "<a>", "event": "hardBounce"}] if tipo == "hardBounces" else []
+        return httpx.Response(200, json={"events": eventos})
+
+    ruta = respx.get(BREVO_EVENTS_URL).mock(side_effect=responder)
+    c = ClienteCorreoBrevo(_settings(tmp_path))
+    assert c.rebotes(date(2026, 11, 25), date(2026, 12, 2)) == [("<a>", "hardBounces")]
+    assert {r.request.url.params["event"] for r in ruta.calls} == {
+        "hardBounces",
+        "softBounces",
+        "blocked",
+        "invalid",
+    }
+    assert all(r.request.url.params["tags"] == "vacunacion" for r in ruta.calls)
+
+
+@respx.mock
+def test_brevo_bounces_error_returns_none(tmp_path):
+    from app.vacunacion.correo import BREVO_EVENTS_URL
+
+    respx.get(BREVO_EVENTS_URL).mock(return_value=httpx.Response(500))
+    assert (
+        ClienteCorreoBrevo(_settings(tmp_path)).rebotes(date(2026, 11, 25), date(2026, 12, 2))
+        is None
+    )

@@ -81,9 +81,27 @@ def calcular(envios: list[tuple[str, str, bool]], dia: date) -> Estadisticas:
 
 
 def construir(
-    est: Estadisticas, cabecera_url: str | None = None, pie_url: str | None = None
+    est: Estadisticas,
+    cabecera_url: str | None = None,
+    pie_url: str | None = None,
+    sin_correo: int | None = None,
+    rebotados: int | None = None,
 ) -> Correo:
+    """sin_correo/rebotados: children listed in the Excel for a call (None: not computed)."""
     e = html.escape
+    extra_html = "".join(
+        f"<p>{etiqueta}: <b>{n}</b></p>"
+        for etiqueta, n in (
+            ("Niños sin correo", sin_correo),
+            ("Correos rebotados", rebotados),
+        )
+        if n is not None
+    )
+    if extra_html:
+        extra_html += (
+            '<p style="color:#52606d;font-size:13px">Los niños sin correo y los correos '
+            "rebotados van en el Excel adjunto con su teléfono, para contactarlos.</p>"
+        )
     total = est.total()
     asunto = (
         f"Vacunación PAI – correos enviados – {fecha_larga(est.dia)} de {est.dia.year} – {total}"
@@ -110,6 +128,7 @@ a las familias de niños capitados PyM.</p>
 <p style="font-size:18px;margin:8px 0"><b>Correos enviados: {total}</b>
 {"".join(f" &nbsp;·&nbsp; {e(c)}: <b>{est.total(c)}</b>" for c in est.columnas)}</p>
 <p>Correos que fallaron: <b>{est.fallidos}</b></p>
+{extra_html}
 <table style="border-collapse:collapse;margin:10px 0">
 <tr><th style="{_TH}">Edad</th><th style="{_TH}">Vacuna</th><th style="{_TH}">Dosis</th>{encabezado}<th style="{_TH}">Total</th></tr>
 {"".join(filas)}
@@ -123,6 +142,10 @@ vacunas; por eso un correo suma en cada vacuna de su edad. La fila "Correos envi
     lineas = [f"Correos de vacunación enviados el {fecha_larga(est.dia)}: {total}"]
     lineas += [f"  {c}: {est.total(c)}" for c in est.columnas]
     lineas.append(f"Fallidos: {est.fallidos}")
+    if sin_correo is not None:
+        lineas.append(f"Niños sin correo: {sin_correo}")
+    if rebotados is not None:
+        lineas.append(f"Correos rebotados: {rebotados}")
     for hito in ESQUEMA:
         n = {c: est.correos[(hito.clave, c)] for c in est.columnas}
         if any(n.values()):
@@ -137,7 +160,18 @@ def _texto(valor) -> str:
 
 def filas_pacientes(engine: Engine, envios: list[tuple[int, str, str, bool, str | None]]):
     """One row per send attempt: patient data from DNA Plus + vaccines of the milestone."""
-    ids = sorted({i for i, *_ in envios})
+    return _filas(
+        engine,
+        [
+            (i, h, e, "Enviado" if ok else f"No enviado ({error or 'error'})")
+            for i, h, e, ok, error in envios
+        ],
+    )
+
+
+def _filas(engine: Engine, items: list[tuple[int, str, str, str]]):
+    """(id_usuario, milestone, EPS, status) -> Excel rows with DNA Plus data and vaccines."""
+    ids = sorted({i for i, *_ in items})
     if not ids:
         return []
     with engine.connect() as conn:
@@ -145,7 +179,7 @@ def filas_pacientes(engine: Engine, envios: list[tuple[int, str, str, bool, str 
             int(f["IdUsuario"]): f for f in conn.execute(_SQL_PACIENTES, {"ids": ids}).mappings()
         }
     filas = []
-    for id_usuario, clave, eps, ok, error in envios:
+    for id_usuario, clave, eps, estado in items:
         p = pacientes.get(id_usuario, {})
         hito = _HITOS.get(clave)
         nombres = " ".join(
@@ -165,7 +199,7 @@ def filas_pacientes(engine: Engine, envios: list[tuple[int, str, str, bool, str 
                 correo_valido(p.get("email"), p.get("correo")) or "",
                 hito.edad if hito else clave,
                 "; ".join(f"{v.nombre} ({v.dosis})" for v in hito.vacunas) if hito else "",
-                "Enviado" if ok else f"No enviado ({error or 'error'})",
+                estado,
             )
         )
     return filas
@@ -195,18 +229,63 @@ def construir_excel(filas: list[tuple]) -> bytes:
     return salida.getvalue()
 
 
-def _adjunto(engine: Engine | None, registro, inicio: datetime, dia: date):
-    """Excel of the day's sends; () when there is nothing to list or DNA Plus fails."""
+DIAS_REBOTES = 7  # bounces arrive after the report: look back this many days
+_ESTADO_REBOTE = {
+    "hardBounces": "Rebotó: el correo no existe",
+    "softBounces": "Rebotó: temporal (buzón lleno o servidor)",
+    "blocked": "Bloqueado por Brevo (rebote o queja anterior)",
+    "invalid": "Correo inválido",
+}
+
+
+@dataclass(frozen=True)
+class _Detalle:
+    adjuntos: tuple = ()
+    sin_correo: int | None = None
+    rebotados: int | None = None
+    rebotes_ids: tuple[str, ...] = ()
+
+
+def _detalle(engine: Engine | None, registro, cliente, inicio: datetime, dia: date) -> _Detalle:
+    """Excel of the day: reminders sent, children without email, newly bounced reminders.
+
+    Empty when there is nothing to list; DNA Plus or Brevo failures log an ALERT and never
+    stop the statistics email.
+    """
     if engine is None:
-        return ()
+        return _Detalle()
+    fin = inicio + timedelta(days=1)
+    items = [
+        (i, h, e, "Enviado" if ok else f"No enviado ({error or 'error'})")
+        for i, h, e, ok, error in registro.detalle_entre(inicio, fin)
+    ]
+    sin_correo = registro.sin_correo_entre(inicio, fin)
+    items += [(i, h, e, "Sin correo registrado") for i, h, e in sin_correo]
+    rebotes = cliente.rebotes(dia - timedelta(days=DIAS_REBOTES), dia)
+    nuevos: dict[str, str] = {}
+    if rebotes is None:
+        logger.error("ALERT vaccination bounces for %s not read from Brevo", dia)
+    else:
+        tipos = dict(rebotes)
+        ya = registro.rebotes_reportados(list(tipos))
+        for message_id, (i, h, e, enviado) in registro.envios_por_mensaje(list(tipos)).items():
+            if message_id in ya:
+                continue
+            nuevos[message_id] = tipos[message_id]
+            fecha = datetime.fromisoformat(enviado).astimezone(inicio.tzinfo or UTC)
+            estado = f"{_ESTADO_REBOTE[tipos[message_id]]} (correo del {fecha:%d/%m/%Y})"
+            items.append((i, h, e, estado))
     try:
-        filas = filas_pacientes(engine, registro.detalle_entre(inicio, inicio + timedelta(days=1)))
-        if not filas:
-            return ()
-        return ((f"recordatorios_vacunacion_{dia.isoformat()}.xlsx", construir_excel(filas)),)
+        filas = _filas(engine, items)
+        adjuntos = (
+            ((f"recordatorios_vacunacion_{dia.isoformat()}.xlsx", construir_excel(filas)),)
+            if filas
+            else ()
+        )
     except Exception as exc:
         logger.error("ALERT vaccination Excel for %s not built: %s", dia, type(exc).__name__)
-        return ()
+        adjuntos = ()
+    return _Detalle(adjuntos, len(sin_correo), len(nuevos), tuple(nuevos) if adjuntos else ())
 
 
 def enviar_reporte_del_dia(
@@ -231,12 +310,16 @@ def enviar_reporte_del_dia(
         destinatarios = settings.destinatarios_reporte
         if not destinatarios:
             raise ValueError("no recipients (destinatarios.txt missing or empty)")
+        detalle = _detalle(engine, registro, cliente, inicio, dia)
         correo = construir(
-            est, settings.vacunacion_img_cabecera_url, settings.vacunacion_img_pie_url
+            est,
+            settings.vacunacion_img_cabecera_url,
+            settings.vacunacion_img_pie_url,
+            sin_correo=detalle.sin_correo,
+            rebotados=detalle.rebotados,
         )
-        adjuntos = _adjunto(engine, registro, inicio, dia)
-        if adjuntos:
-            correo = replace(correo, adjuntos=adjuntos)
+        if detalle.adjuntos:
+            correo = replace(correo, adjuntos=detalle.adjuntos)
         resultado = cliente.enviar(destinatarios, correo)
     except Exception as exc:
         logger.error("ALERT vaccination stats for %s NOT sent: %s", dia, exc)
@@ -248,6 +331,7 @@ def enviar_reporte_del_dia(
         logger.error("ALERT vaccination stats for %s NOT sent: %s", dia, resultado.error)
         return "failed"
     registro.marcar_reporte(dia, ahora)
+    registro.marcar_rebotes(list(detalle.rebotes_ids), ahora)
     logger.info(
         "vaccination stats for %s sent to %d recipients: total=%d",
         dia,

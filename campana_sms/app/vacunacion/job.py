@@ -75,6 +75,17 @@ class RegistroVacunacion:
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS reportes_vacuna (dia TEXT PRIMARY KEY, enviado_en TEXT)"
         )
+        # Children due for a milestone without a valid email (listed once in the daily Excel)
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS sin_correo (
+                   id_usuario INTEGER NOT NULL, hito TEXT NOT NULL, eps TEXT,
+                   registrado_en TEXT NOT NULL, PRIMARY KEY (id_usuario, hito))"""
+        )
+        # Bounced reminders already listed in a daily Excel
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS rebotes_reportados "
+            "(message_id TEXT PRIMARY KEY, reportado_en TEXT NOT NULL)"
+        )
 
     def envios_entre(self, desde: datetime, hasta: datetime) -> list[tuple[str, str, bool]]:
         """(hito, eps, ok) of every send attempt in [desde, hasta)."""
@@ -95,6 +106,50 @@ class RegistroVacunacion:
             (desde.isoformat(), hasta.isoformat()),
         )
         return [(i, h, e, bool(ok), err) for i, h, e, ok, err in filas]
+
+    def registrar_sin_correo(self, id_usuario: int, hito: str, eps: str, cuando: datetime) -> bool:
+        cursor = self._conn.execute(
+            "INSERT OR IGNORE INTO sin_correo (id_usuario, hito, eps, registrado_en) "
+            "VALUES (?, ?, ?, ?)",
+            (id_usuario, hito, eps, cuando.astimezone(UTC).isoformat()),
+        )
+        return cursor.rowcount == 1
+
+    def sin_correo_entre(self, desde: datetime, hasta: datetime) -> list[tuple[int, str, str]]:
+        filas = self._conn.execute(
+            "SELECT id_usuario, hito, COALESCE(eps, 'SIN EPS') FROM sin_correo "
+            "WHERE registrado_en >= ? AND registrado_en < ? ORDER BY registrado_en, id_usuario",
+            (desde.astimezone(UTC).isoformat(), hasta.astimezone(UTC).isoformat()),
+        )
+        return [(i, h, e) for i, h, e in filas]
+
+    def envios_por_mensaje(self, message_ids: list[str]) -> dict[str, tuple[int, str, str, str]]:
+        """message_id -> (id_usuario, hito, eps, sent at) of successful reminders."""
+        salida = {}
+        for message_id in message_ids:
+            fila = self._conn.execute(
+                "SELECT id_usuario, hito, COALESCE(eps, 'SIN EPS'), enviado_en "
+                "FROM recordatorios_vacuna WHERE message_id = ? AND ok = 1",
+                (message_id,),
+            ).fetchone()
+            if fila:
+                salida[message_id] = fila
+        return salida
+
+    def rebotes_reportados(self, message_ids: list[str]) -> set[str]:
+        return {
+            m
+            for m in message_ids
+            if self._conn.execute(
+                "SELECT 1 FROM rebotes_reportados WHERE message_id = ?", (m,)
+            ).fetchone()
+        }
+
+    def marcar_rebotes(self, message_ids: list[str], cuando: datetime) -> None:
+        self._conn.executemany(
+            "INSERT OR IGNORE INTO rebotes_reportados (message_id, reportado_en) VALUES (?, ?)",
+            [(m, cuando.astimezone(UTC).isoformat()) for m in message_ids],
+        )
 
     def reporte_enviado(self, dia: date) -> bool:
         return (
@@ -174,6 +229,8 @@ def ejecutar(
             r.pendientes += 1
             if not nino.correo:
                 r.sin_correo += 1
+                if not settings.dry_run:  # listed once in the daily Excel for a phone call
+                    registro.registrar_sin_correo(nino.id_usuario, hito.clave, nino.eps, reloj())
                 continue
             if registro.enviado(nino.id_usuario, hito.clave):
                 r.ya_enviados += 1
