@@ -85,6 +85,17 @@ class RegistroVacunacion:
         )
         return [(h, e, bool(ok)) for h, e, ok in filas]
 
+    def detalle_entre(
+        self, desde: datetime, hasta: datetime
+    ) -> list[tuple[int, str, str, bool, str | None]]:
+        """(id_usuario, hito, eps, ok, error) of every send attempt in [desde, hasta)."""
+        filas = self._conn.execute(
+            "SELECT id_usuario, hito, COALESCE(eps, 'SIN EPS'), ok, error "
+            "FROM recordatorios_vacuna WHERE enviado_en >= ? AND enviado_en < ? ORDER BY id",
+            (desde.isoformat(), hasta.isoformat()),
+        )
+        return [(i, h, e, bool(ok), err) for i, h, e, ok, err in filas]
+
     def reporte_enviado(self, dia: date) -> bool:
         return (
             self._conn.execute(
@@ -242,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             logger.exception("ALERT vaccination run failed")
         # Right after the day's reminders: statistics email to destinatarios.txt
-        enviar_reporte_del_dia(settings, registro, cliente, datetime.now(UTC))
+        enviar_reporte_del_dia(settings, registro, cliente, datetime.now(UTC), engine=engine)
 
     if args.once:
         tarea()

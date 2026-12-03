@@ -11,6 +11,7 @@ dependencies = [
     "pydantic-settings>=2.4",
     "tenacity>=9.0",
     "apscheduler>=3.10,<4",
+    "openpyxl>=3.1",
 ]
 
 [project.optional-dependencies]

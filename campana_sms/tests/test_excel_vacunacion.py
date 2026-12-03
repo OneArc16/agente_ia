@@ -1,0 +1,162 @@
+"""Excel attached to the daily vaccination report: one row per child emailed that day."""
+
+import base64
+import json
+from datetime import UTC, date, datetime
+from io import BytesIO
+
+import httpx
+import respx
+from openpyxl import load_workbook
+from sqlalchemy import create_engine, text
+from sqlalchemy.pool import StaticPool
+
+from app.config import Settings
+from app.vacunacion.correo import BREVO_EMAIL_URL, ClienteCorreoBrevo, Correo, ResultadoCorreo
+from app.vacunacion.job import RegistroVacunacion
+from app.vacunacion.reporte import COLUMNAS_EXCEL, enviar_reporte_del_dia, filas_pacientes
+
+A_LAS_7 = datetime(2026, 12, 2, 12, 5, tzinfo=UTC)  # 07:05 Bogota
+
+
+class FakeCorreo:
+    def __init__(self):
+        self.enviados = []
+
+    def enviar(self, destino, correo):
+        self.enviados.append((destino, correo))
+        return ResultadoCorreo(ok=True, message_id="<m>")
+
+
+def _engine():
+    eng = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    with eng.begin() as c:
+        c.execute(
+            text(
+                "CREATE TABLE usuarios (IdUsuario INT PRIMARY KEY, `Tipo_identificación` TEXT, "
+                "`Identificación_usuario` TEXT, Primer_nombre TEXT, Segundo_nombre TEXT, "
+                "Primer_apellido TEXT, Segundo_apellido TEXT, Fecha_nacimient DATE, Sexo TEXT, "
+                "`Teléfono` TEXT, Celular TEXT, email TEXT, `CorreoElectrónico` TEXT)"
+            )
+        )
+        c.execute(
+            text(
+                "INSERT INTO usuarios VALUES "
+                "(1,'RC','1100000001','TOMAS',NULL,'PEREZ','DIAZ','2026-10-02','M','',"
+                "'3001112233','Mama@Gmail.com',NULL),"
+                "(2,'RC','1100000002','=HYPERLINK(1)',NULL,'RUIZ',NULL,'2025-12-09','F',"
+                "'3004445566',NULL,'malo',' papa@outlook.com ')"
+            )
+        )
+    return eng
+
+
+def _registro():
+    reg = RegistroVacunacion(":memory:")
+    reg.registrar(1, "2m", A_LAS_7, True, "<a>", None, "COOSALUD")
+    reg.registrar(2, "12m", A_LAS_7, False, None, "invalid_parameter", "FOMAG")
+    reg.registrar(9, "4m", datetime(2026, 12, 1, 12, 5, tzinfo=UTC), True, "<b>", None, "FOMAG")
+    return reg
+
+
+def _settings(tmp_path, **kw):
+    ruta = tmp_path / "destinatarios.txt"
+    ruta.write_text("a@sism.com.co\n", encoding="utf-8")
+    data = dict(
+        dry_run=False,
+        brevo_email_api_key="k",
+        email_remitente="v@sism.com.co",
+        reporte_destinatarios_archivo=str(ruta),
+    )
+    data.update(kw)
+    return Settings(_env_file=None, **data)
+
+
+def _excel(correo: Correo):
+    ((nombre, contenido),) = correo.adjuntos
+    return nombre, list(load_workbook(BytesIO(contenido)).active.iter_rows(values_only=True))
+
+
+def test_rows_have_patient_data_and_the_vaccines_due():
+    inicio = datetime(2026, 12, 2, 5, 0, tzinfo=UTC)
+    envios = _registro().detalle_entre(inicio, inicio.replace(day=3))
+    tomas, segundo = filas_pacientes(_engine(), envios)
+    assert tomas[:8] == (
+        "RC",
+        "1100000001",
+        "TOMAS PEREZ DIAZ",
+        date(2026, 10, 2),
+        "M",
+        "COOSALUD",
+        "3001112233",  # Teléfono empty -> Celular
+        "mama@gmail.com",
+    )
+    assert tomas[8] == "2 meses" and "Pentavalente (Primera dosis)" in tomas[9]
+    assert tomas[10] == "Enviado"
+    assert segundo[7] == "papa@outlook.com" and segundo[10] == "No enviado (invalid_parameter)"
+
+
+def test_daily_report_attaches_the_excel(tmp_path):
+    correo = FakeCorreo()
+    s = _settings(tmp_path)
+    assert enviar_reporte_del_dia(s, _registro(), correo, A_LAS_7, engine=_engine()) == "sent"
+    nombre, filas = _excel(correo.enviados[0][1])
+    assert nombre == "recordatorios_vacunacion_2026-12-02.xlsx"
+    assert filas[0] == COLUMNAS_EXCEL
+    assert COLUMNAS_EXCEL[:8] == (
+        "Tipo de documento",
+        "Número de documento",
+        "Nombres y apellidos",
+        "Fecha de nacimiento",
+        "Sexo",
+        "EPS",
+        "Teléfono",
+        "Correo",
+    )
+    assert "Vacunas a aplicar" in COLUMNAS_EXCEL
+    assert len(filas) == 3  # header + 2 children of Dec 2 (Dec 1 send excluded)
+    assert filas[2][2] == "=HYPERLINK(1) RUIZ"  # stored as text, not a formula
+    # the email body still lists no patient data
+    assert (
+        "TOMAS" not in correo.enviados[0][1].html and "1100000001" not in correo.enviados[0][1].html
+    )
+
+
+def test_day_without_sends_has_no_attachment(tmp_path):
+    correo = FakeCorreo()
+    enviar_reporte_del_dia(
+        _settings(tmp_path), RegistroVacunacion(":memory:"), correo, A_LAS_7, engine=_engine()
+    )
+    assert correo.enviados[0][1].adjuntos == ()
+
+
+def test_database_error_still_sends_the_report_without_excel(tmp_path, caplog):
+    correo = FakeCorreo()
+    roto = create_engine("sqlite://")  # no usuarios table
+    estado = enviar_reporte_del_dia(_settings(tmp_path), _registro(), correo, A_LAS_7, engine=roto)
+    assert estado == "sent" and correo.enviados[0][1].adjuntos == ()
+    assert "ALERT" in caplog.text
+
+
+@respx.mock
+def test_brevo_payload_carries_the_attachment_base64(tmp_path):
+    ruta = respx.post(BREVO_EMAIL_URL).mock(
+        return_value=httpx.Response(201, json={"messageId": "<x>"})
+    )
+    c = Correo("A", "<p>h</p>", "t", adjuntos=(("r.xlsx", b"PK\x03\x04"),))
+    ClienteCorreoBrevo(_settings(tmp_path)).enviar(["a@sism.com.co"], c)
+    cuerpo = json.loads(ruta.calls[0].request.content)
+    assert cuerpo["attachment"] == [
+        {"name": "r.xlsx", "content": base64.b64encode(b"PK\x03\x04").decode()}
+    ]
+
+
+@respx.mock
+def test_brevo_payload_without_attachment_is_unchanged(tmp_path):
+    ruta = respx.post(BREVO_EMAIL_URL).mock(
+        return_value=httpx.Response(201, json={"messageId": "<x>"})
+    )
+    ClienteCorreoBrevo(_settings(tmp_path)).enviar("a@sism.com.co", Correo("A", "<p>h</p>", "t"))
+    assert "attachment" not in json.loads(ruta.calls[0].request.content)

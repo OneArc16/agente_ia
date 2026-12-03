@@ -1,5 +1,6 @@
 """Induced-demand email content and Brevo transactional email client."""
 
+import base64
 import html
 import logging
 from dataclasses import dataclass
@@ -50,6 +51,7 @@ class Correo:
     asunto: str
     html: str
     texto: str
+    adjuntos: tuple[tuple[str, bytes], ...] = ()  # (file name, content)
 
 
 def _banner(url: str | None, alt: str) -> str:
@@ -184,6 +186,11 @@ class ClienteCorreoBrevo:
             "textContent": correo.texto,
             "tags": ["vacunacion"],
         }
+        if correo.adjuntos:
+            cuerpo["attachment"] = [
+                {"name": nombre, "content": base64.b64encode(contenido).decode("ascii")}
+                for nombre, contenido in correo.adjuntos
+            ]
         try:
             for intento in Retrying(
                 stop=stop_after_attempt(self._max_intentos),
