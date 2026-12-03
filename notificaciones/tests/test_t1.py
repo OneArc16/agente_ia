@@ -138,7 +138,9 @@ def test_app_requires_a_strong_secret():
 def test_pages_use_logo_and_brand_colors(web):
     cliente, _ = web
     r = cliente.get("/r/" + firmar(10, "a@b.co", "di", SECRETO))
-    assert 'src="/static/sism-logo.png"' in r.text and "#0B4F93" in r.text and "#C01A31" in r.text
+    assert 'src="/static/sism-logo.png"' in r.text
+    for color in ("#2BB6D7", "#238CA5", "#2DD3CD", "#295273"):  # sism.com.co palette
+        assert color in r.text
     logo = cliente.get("/static/sism-logo.png")
     assert logo.status_code == 200 and logo.headers["content-type"] == "image/png"
     assert logo.content[:8] == b"\x89PNG\r\n\x1a\n"
@@ -155,3 +157,18 @@ def test_confirmation_text_mentions_family_nucleus(web):
     cliente, _ = web
     r = cliente.get("/r/" + firmar(10, "a@b.co", "di", SECRETO))
     assert "no está dirigido a usted ni a una persona de su núcleo familiar" in r.text
+
+
+@pytest.mark.parametrize("ruta", ["/", "/r/invalido"])
+def test_contact_email_on_landing_and_invalid_pages(web, ruta):
+    cliente, _ = web
+    assert 'href="mailto:citasmedicas@sism.com.co"' in cliente.get(ruta).text
+
+
+def test_confirmation_page_offers_siau_email(web):
+    cliente, _ = web
+    r = cliente.get("/r/" + firmar(10, "a@b.co", "di", SECRETO))
+    assert "O puede escribirnos al correo de Atención al Usuario" in r.text
+    assert r.text.index("Confirmar: este correo no es para mí") < r.text.index(
+        "citasmedicas@sism.com.co"
+    )

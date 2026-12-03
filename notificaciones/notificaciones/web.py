@@ -22,13 +22,20 @@ from notificaciones.tokens import verificar
 logger = logging.getLogger(__name__)
 
 LOGO = Path(__file__).parent / "static" / "sism-logo.png"
-AZUL = "#0B4F93"  # sampled from the SISM logo
-ROJO = "#C01A31"
+# Palette of https://sism.com.co (styles.css: .btn-primary, .btn-secondary, .btn-tertiary, .btn-fourth)
+PRIMARIO = "#2BB6D7"
+PRIMARIO_HOVER = "#238CA5"
+SECUNDARIO = "#2DD3CD"
+SECUNDARIO_OSCURO = "#009A94"
+CORAL = "#FF6969"
+ACERO_OSCURO = "#295273"
+TEXTO = "#303030"
+CORREO_SIAU = "citasmedicas@sism.com.co"
 
 _ICONOS = {
-    "pregunta": f'<svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="{AZUL}"/><path d="M14 17h20v14H14z" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><path d="M14 17l10 8 10-8" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/></svg>',
-    "ok": '<svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#1E8E3E"/><path d="M14 25l7 7 13-15" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-    "error": f'<svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="{ROJO}"/><path d="M24 13v14M24 33v1" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/></svg>',
+    "pregunta": f'<svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="{PRIMARIO}"/><path d="M14 17h20v14H14z" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><path d="M14 17l10 8 10-8" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/></svg>',
+    "ok": f'<svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="{SECUNDARIO_OSCURO}"/><path d="M14 25l7 7 13-15" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    "error": f'<svg viewBox="0 0 48 48" width="56" height="56" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="{CORAL}"/><path d="M24 13v14M24 33v1" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/></svg>',
 }
 
 
@@ -43,25 +50,27 @@ def _pagina(titulo: str, cuerpo: str, icono: str) -> str:
 <title>{html.escape(titulo)} · IPS SISM</title>
 <style>
 *{{box-sizing:border-box}}
-body{{margin:0;font-family:"Segoe UI",Roboto,Arial,sans-serif;background:#F2F6FB;color:#1F2933;min-height:100vh;display:flex;flex-direction:column}}
-header{{background:#fff;border-bottom:4px solid {ROJO};padding:14px 20px;display:flex;justify-content:center}}
+body{{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:#F3FAFC;color:{TEXTO};min-height:100vh;display:flex;flex-direction:column}}
+header{{background:#fff;padding:14px 20px;display:flex;justify-content:center;box-shadow:0 1px 6px rgba(0,0,0,.06)}}
 header img{{height:56px;width:auto}}
-.franja{{height:6px;background:linear-gradient(90deg,{AZUL},#2F6FB3)}}
+.franja{{height:6px;background:linear-gradient(90deg,{PRIMARIO},{SECUNDARIO})}}
 main{{flex:1;width:100%;max-width:560px;margin:28px auto;padding:0 16px}}
-.tarjeta{{background:#fff;border-radius:16px;padding:28px 24px;box-shadow:0 6px 24px rgba(11,79,147,.10);text-align:center}}
-h1{{font-size:22px;color:{AZUL};margin:14px 0 10px}}
+.tarjeta{{background:#fff;border-radius:16px;padding:28px 24px;box-shadow:0 6px 24px rgba(41,82,115,.12);text-align:center}}
+h1{{font-size:22px;color:{ACERO_OSCURO};margin:14px 0 10px}}
 p{{line-height:1.55;margin:10px 0;font-size:16px}}
-.nota{{background:#EEF4FB;border-left:4px solid {AZUL};text-align:left;padding:10px 14px;border-radius:8px;font-size:14px}}
-button{{width:100%;margin-top:18px;background:{ROJO};color:#fff;border:0;border-radius:10px;padding:15px 18px;font-size:17px;font-weight:700;cursor:pointer}}
-button:hover{{filter:brightness(1.07)}} button:focus-visible{{outline:3px solid {AZUL};outline-offset:2px}}
-small{{display:block;margin-top:14px;color:#52606D;font-size:13px}}
-footer{{text-align:center;color:#52606D;font-size:12px;padding:16px;line-height:1.5}}
-footer b{{color:{AZUL}}}
+.nota{{background:#EAFAF9;border-left:4px solid {SECUNDARIO};text-align:left;padding:10px 14px;border-radius:8px;font-size:14px}}
+a{{color:{PRIMARIO_HOVER};font-weight:600}}
+button{{width:100%;margin-top:18px;background:{PRIMARIO};color:#fff;border:0;border-radius:10px;padding:15px 18px;font-size:17px;font-weight:700;cursor:pointer;transition:background .15s}}
+button:hover{{background:{PRIMARIO_HOVER}}} button:focus-visible{{outline:3px solid {ACERO_OSCURO};outline-offset:2px}}
+small{{display:block;margin-top:14px;color:#636464;font-size:13px}}
+.contacto{{margin-top:18px;font-size:14px}}
+footer{{background:{ACERO_OSCURO};color:#fff;text-align:center;font-size:12px;padding:16px;line-height:1.6}}
+footer a{{color:#fff}}
 </style></head><body>
 <header><img src="/static/sism-logo.png" alt="IPS SISM - Servicios Integrales de Salud del Magdalena. Su salud en buenas manos"></header>
 <div class="franja"></div>
 <main><div class="tarjeta">{_ICONOS[icono]}<h1>{html.escape(titulo)}</h1>{cuerpo}</div></main>
-<footer><b>IPS SISM</b> · Servicios Integrales de Salud del Magdalena<br>Cra 19 #26B-53, Los Naranjos</footer>
+<footer><b>IPS SISM</b> · Servicios Integrales de Salud del Magdalena<br>Cra 19 #26B-53, Los Naranjos · <a href="mailto:{CORREO_SIAU}">{CORREO_SIAU}</a></footer>
 </body></html>"""
 
 
@@ -69,7 +78,8 @@ _INVALIDO = _pagina(
     "Enlace no válido",
     "<p>Este enlace no es válido o está incompleto.</p>"
     '<p class="nota">Si recibió un correo de IPS SISM que no es para usted, use el enlace '
-    "<b>“Avísenos aquí”</b> que aparece al final de ese correo.</p>",
+    "<b>“Avísenos aquí”</b> que aparece al final de ese correo.</p>"
+    f'<p class="contacto">O puede escribirnos al correo de Atención al Usuario: <a href="mailto:{CORREO_SIAU}">{CORREO_SIAU}</a></p>',
     "error",
 )
 
@@ -78,7 +88,8 @@ _INICIO = _pagina(
     "<p>Esta página recibe los avisos de personas que recibieron un correo de IPS SISM que no "
     "les corresponde.</p>"
     '<p class="nota">Para avisarnos, use el enlace <b>“Avísenos aquí”</b> que aparece al final '
-    "del correo que recibió.</p>",
+    "del correo que recibió.</p>"
+    f'<p class="contacto">O puede escribirnos al correo de Atención al Usuario: <a href="mailto:{CORREO_SIAU}">{CORREO_SIAU}</a></p>',
     "pregunta",
 )
 
@@ -119,6 +130,7 @@ def create_app(settings: Settings | None = None, almacen: Almacen | None = None)
             "<b>Atención al Usuario</b> corregirá el registro.</p>"
             f'<form method="post" action="/r/{html.escape(token, quote=True)}">'
             '<button type="submit">Confirmar: este correo no es para mí</button></form>'
+            f'<p class="contacto">O puede escribirnos al correo de Atención al Usuario: <a href="mailto:{CORREO_SIAU}">{CORREO_SIAU}</a></p>'
             "<small>No le pediremos datos personales, contraseñas ni pagos.</small>"
         )
         return HTMLResponse(_pagina("¿Este correo no es para usted?", cuerpo, "pregunta"))
