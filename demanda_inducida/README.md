@@ -28,3 +28,12 @@ DRY_RUN=false .venv/bin/python -m app.job          # servicio: días hábiles 09
 ```
 
 Las plantillas están en `app/mensajes.py`.
+
+## Reporte semanal de resultados
+
+Los lunes a la `HORA_REPORTE` (08:00) llega a los correos de `destinatarios.txt` (uno por línea, fuera de git) un resumen de los 7 días anteriores, **sin datos de pacientes**: correos enviados, pacientes incluidos, invitaciones/recordatorios/últimos avisos, entregados, abiertos y clics en AdrianaBOT (Brevo, etiqueta `demanda-inducida`), rebotes, valoraciones realizadas hasta 30 días después de un correo (semana y año), bajas voluntarias y avisos de correo equivocado.
+
+```bash
+.venv/bin/python -m app.job --reporte              # DRY_RUN=true: calcula, no envía
+DRY_RUN=false .venv/bin/python -m app.job --reporte
+```

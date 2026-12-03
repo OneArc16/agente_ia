@@ -2,7 +2,9 @@
 
     python -m app.job --once            # run now (DRY_RUN=true by default: counts only)
     python -m app.job --once --limite 20
-    python -m app.job                   # scheduler: business days at HORA_ENVIO (Bogota)
+    python -m app.job --reporte         # weekly results email now (previous 7 days)
+    python -m app.job                   # scheduler: business days at HORA_ENVIO (Bogota),
+                                        # weekly results on Mondays at HORA_REPORTE
 
 Anti-fatigue rules (see odd/tasks/demanda-anti-fatiga.md):
 - one email per address: patients sharing an email get a single family email;
@@ -38,6 +40,7 @@ from app.db import make_engine_solo_lectura
 from app.mensajes import construir_correo, construir_correo_familia
 from app.pacientes import Paciente, cupos_libres, seleccionar
 from app.registro import Historial, Registro
+from app.reporte import enviar_reporte
 
 logger = logging.getLogger(__name__)
 _ERRORES_DE_CUENTA = {"unauthorized", "permission_denied", "not_enough_credits"}
@@ -283,6 +286,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Induced demand emails (PyM route)")
     parser.add_argument("--once", action="store_true", help="run now and exit")
     parser.add_argument("--limite", type=int, help="max emails in this run")
+    parser.add_argument("--reporte", action="store_true", help="send the weekly results now")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -306,6 +310,14 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:
             logger.exception("ALERT induced demand run failed")
 
+    def reporte() -> None:
+        notif = notificaciones_de(settings)
+        enviar_reporte(settings, engine, registro, notif, cliente, datetime.now(UTC))
+
+    if args.reporte:
+        notif = notificaciones_de(settings)
+        estado = enviar_reporte(settings, engine, registro, notif, cliente, datetime.now(UTC))
+        return 1 if estado == "failed" else 0
     if args.once:
         ejecutar(settings, engine, cliente, registro, limite)
         return 0
@@ -317,6 +329,14 @@ def main(argv: list[str] | None = None) -> int:
         max_instances=1,
         coalesce=True,
         misfire_grace_time=3 * 3600,
+    )
+    hora_r, minuto_r = (int(x) for x in settings.hora_reporte.split(":"))
+    scheduler.add_job(
+        reporte,
+        CronTrigger(day_of_week="mon", hour=hora_r, minute=minuto_r, timezone=zona),
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=6 * 3600,
     )
     signal.signal(signal.SIGTERM, lambda *_: scheduler.shutdown(wait=True))
     logger.info(

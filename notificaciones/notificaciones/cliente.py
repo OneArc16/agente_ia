@@ -61,6 +61,14 @@ class Notificaciones:
         store = self._store()
         return set() if store is None else store.contactados_desde(desde)
 
+    def reportes_desde(self, origen: str, desde: datetime) -> int:
+        store = self._store()
+        return 0 if store is None else store.reportes_desde(origen, desde)
+
+    def bajas_desde(self, origen: str, desde: datetime) -> int:
+        store = self._store()
+        return 0 if store is None else store.bajas_desde(origen, desde)
+
     def registrar_contacto(self, email: str, origen: str, cuando: datetime) -> None:
         store = self._store(crear=True)
         if store is not None:

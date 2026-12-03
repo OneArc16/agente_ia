@@ -1,12 +1,27 @@
 """Settings loaded exclusively from environment variables (or .env)."""
 
+import re
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _HTTPS = r"^https://\S+$"
+_EMAIL_RE = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[A-Za-z]{2,}$")
+
+
+def leer_destinatarios(archivo: Path) -> list[str]:
+    """One email per line ('#' comments, commas/semicolons allowed); invalid entries raise."""
+    correos: list[str] = []
+    for numero, linea in enumerate(archivo.read_text(encoding="utf-8-sig").splitlines(), 1):
+        texto = linea.split("#", 1)[0]
+        for correo in (c.strip().lower() for c in re.split(r"[,;\s]+", texto) if c.strip()):
+            if not _EMAIL_RE.match(correo):
+                raise ValueError(f"invalid email in {archivo.name}: line {numero}")
+            correos.append(correo)
+    return list(dict.fromkeys(correos))
 
 
 class Settings(BaseSettings):
@@ -57,6 +72,10 @@ class Settings(BaseSettings):
     timezone: str = "America/Bogota"
     registro_path: str = "data/registro_demanda.sqlite3"
 
+    # Weekly results email (Mondays): recipients file kept out of git, one email per line
+    reporte_destinatarios_archivo: str = "destinatarios.txt"
+    hora_reporte: str = Field(default="08:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+
     # "This email is not for me" (shared with the notificaciones service)
     notificaciones_url: str | None = (
         None  # e.g. http://localhost:8090 or https://notificaciones.sism.com.co
@@ -70,6 +89,12 @@ class Settings(BaseSettings):
     def banner(self, tipo: str, curso: str) -> str | None:
         """tipo: 'cabecera' | 'pie'. Life-course banner if configured, else the generic one."""
         return getattr(self, f"img_{tipo}_url_{curso}", None) or getattr(self, f"img_{tipo}_url")
+
+    @property
+    def destinatarios_reporte(self) -> list[str]:
+        """Re-read on every access, so edits apply without restarting the service."""
+        archivo = Path(self.reporte_destinatarios_archivo)
+        return leer_destinatarios(archivo) if archivo.is_file() else []
 
     @property
     def ids_contratos(self) -> list[int]:

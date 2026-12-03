@@ -59,6 +59,17 @@ class Registro:
             for i, envios in por_paciente.items()
         }
 
+    def envios_entre(
+        self, desde: datetime, hasta: datetime
+    ) -> list[tuple[int, datetime, str | None, int, bool]]:
+        """(id_usuario, sent at, message_id, paso, ok) of every attempt in [desde, hasta)."""
+        filas = self._conn.execute(
+            "SELECT id_usuario, enviado_en, message_id, paso, ok FROM envios "
+            "WHERE enviado_en >= ? AND enviado_en < ? ORDER BY enviado_en",
+            (desde.astimezone(UTC).isoformat(), hasta.astimezone(UTC).isoformat()),
+        )
+        return [(i, datetime.fromisoformat(t), m, p, bool(ok)) for i, t, m, p, ok in filas]
+
     def registrar(
         self,
         id_usuario: int,

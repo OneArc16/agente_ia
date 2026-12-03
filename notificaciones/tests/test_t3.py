@@ -103,3 +103,17 @@ def test_opt_out_rejects_invalid_token(web, metodo):
     cliente, almacen = web
     r = getattr(cliente, metodo)("/b/abc.def")
     assert r.status_code == 400 and "Enlace no válido" in r.text
+
+
+def test_counts_for_the_weekly_report(tmp_path):
+    db = str(tmp_path / "n.sqlite3")
+    a = Almacen(db)
+    a.registrar(1, "di", hash_email("a@b.co"), T0)
+    a.registrar(2, "vac", hash_email("c@d.co"), T0)
+    a.registrar(3, "di", hash_email("e@f.co"), T0 - timedelta(days=10))
+    a.registrar_baja(hash_email("a@b.co"), "di", T0)
+    assert a.reportes_desde("di", T0 - timedelta(days=7)) == 1
+    n = Notificaciones(None, None, db)
+    assert n.reportes_desde("di", T0 - timedelta(days=7)) == 1
+    assert n.bajas_desde("di", T0 - timedelta(days=7)) == 1
+    assert Notificaciones(None, None, None).bajas_desde("di", T0) == 0

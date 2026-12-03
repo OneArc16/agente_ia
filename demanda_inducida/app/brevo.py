@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 BREVO_EMAIL_URL = "https://api.brevo.com/v3/smtp/email"
 BREVO_EVENTS_URL = "https://api.brevo.com/v3/smtp/statistics/events"
+BREVO_AGGREGATED_URL = "https://api.brevo.com/v3/smtp/statistics/aggregatedReport"
 TAG = "demanda-inducida"
 
 
@@ -65,12 +66,12 @@ class ClienteBrevo:
         self._max_intentos = max_intentos
         self._espera = espera or wait_exponential(multiplier=2, min=2, max=30)
 
-    def enviar(self, destino: str, correo: Correo) -> ResultadoCorreo:
+    def enviar(self, destino: str | list[str], correo: Correo) -> ResultadoCorreo:
         if self._dry_run:
             return ResultadoCorreo(ok=True, dry_run=True)
         cuerpo = {
             "sender": {"name": self._s.email_remitente_nombre, "email": self._s.email_remitente},
-            "to": [{"email": destino}],
+            "to": [{"email": d} for d in ([destino] if isinstance(destino, str) else destino)],
             "subject": correo.asunto,
             "htmlContent": correo.html,
             "textContent": correo.texto,
@@ -109,23 +110,14 @@ class ClienteBrevo:
             message_id = None
         return ResultadoCorreo(ok=True, http_status=r.status_code, message_id=message_id)
 
-    def eventos(self, message_id: str, desde: date, hasta: date) -> set[str] | None:
-        """Event names Brevo recorded for one message (opened, clicks, delivered, ...).
-
-        None when they cannot be read (no API key, HTTP or network error): callers must treat
-        that as "unknown", never as "opened".
-        """
+    def _leer(self, url: str, params: dict) -> dict | None:
+        """GET a Brevo statistics endpoint; None when unavailable (no key, HTTP/network error)."""
         if not self._s.brevo_email_api_key:
             return None
         try:
             r = self._http.get(
-                BREVO_EVENTS_URL,
-                params={
-                    "messageId": message_id,
-                    "startDate": desde.isoformat(),
-                    "endDate": hasta.isoformat(),
-                    "limit": 100,
-                },
+                url,
+                params=params,
                 headers={
                     "api-key": self._s.brevo_email_api_key.get_secret_value(),
                     "accept": "application/json",
@@ -134,9 +126,36 @@ class ClienteBrevo:
         except httpx.TransportError:
             return None
         if not r.is_success:
-            logger.warning("brevo events unavailable: %s", _codigo(r))
+            logger.warning("brevo statistics unavailable: %s", _codigo(r))
             return None
         try:
-            return {e.get("event") for e in r.json().get("events") or [] if e.get("event")}
-        except (ValueError, AttributeError):
+            datos = r.json()
+        except ValueError:
             return None
+        return datos if isinstance(datos, dict) else None
+
+    def estadisticas(self, desde: date, hasta: date) -> dict | None:
+        """Aggregated counters of this campaign's tag (uniqueOpens, uniqueClicks, ...)."""
+        return self._leer(
+            BREVO_AGGREGATED_URL,
+            {"startDate": desde.isoformat(), "endDate": hasta.isoformat(), "tag": TAG},
+        )
+
+    def eventos(self, message_id: str, desde: date, hasta: date) -> set[str] | None:
+        """Event names Brevo recorded for one message (opened, clicks, delivered, ...).
+
+        None when they cannot be read: callers must treat that as "unknown", never as "opened".
+        """
+        datos = self._leer(
+            BREVO_EVENTS_URL,
+            {
+                "messageId": message_id,
+                "startDate": desde.isoformat(),
+                "endDate": hasta.isoformat(),
+                "limit": 100,
+            },
+        )
+        if datos is None:
+            return None
+        eventos = datos.get("events") or []
+        return {e.get("event") for e in eventos if isinstance(e, dict) and e.get("event")}

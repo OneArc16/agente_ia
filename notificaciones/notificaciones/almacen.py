@@ -71,7 +71,12 @@ class Almacen:
         cursor = self._ejecutar(
             "INSERT OR IGNORE INTO reportes (id_usuario, origen, email_hash, creado_en) "
             "VALUES (?, ?, ?, ?)",
-            (id_usuario, origen, email_hash, (cuando or datetime.now(UTC)).isoformat()),
+            (
+                id_usuario,
+                origen,
+                email_hash,
+                (cuando or datetime.now(UTC)).astimezone(UTC).isoformat(),
+            ),
         )
         return cursor.rowcount == 1
 
@@ -90,6 +95,14 @@ class Almacen:
                 "SELECT 1 FROM reportes WHERE email_hash = ? LIMIT 1", (email_hash,)
             ).fetchone()
         return fila is not None
+
+    def reportes_desde(self, origen: str, desde: datetime) -> int:
+        with self._lock:
+            (n,) = self._conn.execute(
+                "SELECT COUNT(*) FROM reportes WHERE origen = ? AND creado_en >= ?",
+                (origen, desde.astimezone(UTC).isoformat()),
+            ).fetchone()
+        return n
 
     def registrar_baja(self, email_hash: str, origen: str, cuando: datetime | None = None) -> bool:
         """Store an opt-out. Returns False if the address had already opted out."""
