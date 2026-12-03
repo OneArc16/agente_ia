@@ -71,6 +71,11 @@ class Settings(BaseSettings):
     reporte_destinatarios_archivo: str = "destinatarios.txt"
     reporte_solo_con_envios: bool = False  # true: skip the stats email on days with 0 sends
 
+    # "This email is not for me" (shared with the notificaciones service)
+    notificaciones_url: str | None = None
+    notificaciones_secreto: SecretStr | None = None
+    notificaciones_db_path: str | None = None
+
     dry_run: bool = True
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 

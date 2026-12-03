@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     timezone: str = "America/Bogota"
     registro_path: str = "data/registro_demanda.sqlite3"
 
+    # "This email is not for me" (shared with the notificaciones service)
+    notificaciones_url: str | None = (
+        None  # e.g. http://localhost:8090 or https://notificaciones.sism.com.co
+    )
+    notificaciones_secreto: SecretStr | None = None
+    notificaciones_db_path: str | None = None  # path to notificaciones/data/notificaciones.sqlite3
+
     dry_run: bool = True
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 

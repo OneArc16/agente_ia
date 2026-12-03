@@ -25,6 +25,7 @@ from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
+from notificaciones.cliente import Notificaciones
 
 from app.config import Settings, get_settings
 from app.db import make_engine_solo_lectura
@@ -132,6 +133,7 @@ class Resumen:
     pendientes: int = 0
     sin_correo: int = 0
     ya_enviados: int = 0
+    suprimidos: int = 0  # reported as wrong recipient
     enviados: int = 0
     fallidos: int = 0
     por_hito: Counter = field(default_factory=Counter)
@@ -150,6 +152,12 @@ def ejecutar(
     ninos = seleccionar_ninos(engine, settings.ids_contratos, hoy)
     r.ninos = len(ninos)
     r.con_correo = sum(1 for n in ninos if n.correo)
+    secreto = (
+        settings.notificaciones_secreto.get_secret_value()
+        if settings.notificaciones_secreto
+        else None
+    )
+    notif = Notificaciones(settings.notificaciones_url, secreto, settings.notificaciones_db_path)
     for nino in ninos:
         for hito, fecha in hitos_pendientes(nino, hoy, settings.dias_anticipacion):
             r.pendientes += 1
@@ -159,6 +167,9 @@ def ejecutar(
             if registro.enviado(nino.id_usuario, hito.clave):
                 r.ya_enviados += 1
                 continue
+            if notif.suprimido(nino.id_usuario, nino.correo):
+                r.suprimidos += 1
+                continue
             r.por_hito[hito.clave] += 1
             correo = construir_correo(
                 nino.primer_nombre,
@@ -166,6 +177,7 @@ def ejecutar(
                 fecha,
                 settings.vacunacion_img_cabecera_url,
                 settings.vacunacion_img_pie_url,
+                enlace_reporte=notif.enlace(nino.id_usuario, nino.correo, "vac"),
             )
             resultado = cliente.enviar(nino.correo, correo)
             if resultado.dry_run:
@@ -191,13 +203,14 @@ def ejecutar(
                 )
     logger.info(
         "vaccination run dry_run=%s ninos=%d con_correo=%d pendientes=%d sin_correo=%d "
-        "ya_enviados=%d enviados=%d fallidos=%d por_hito=%s",
+        "ya_enviados=%d suprimidos=%d enviados=%d fallidos=%d por_hito=%s",
         settings.dry_run,
         r.ninos,
         r.con_correo,
         r.pendientes,
         r.sin_correo,
         r.ya_enviados,
+        r.suprimidos,
         r.enviados,
         r.fallidos,
         dict(r.por_hito),

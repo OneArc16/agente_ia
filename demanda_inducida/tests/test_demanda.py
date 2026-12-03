@@ -273,3 +273,45 @@ def test_run_passes_the_patient_insurer(engine):
     por_destino = {d: c.html for d, c in cliente.enviados}
     assert "Coosalud EPS" in por_destino["luis@gmail.com"]
     assert "FOMAG (Fondo Nacional" in por_destino["juan@hotmail.com"]
+
+
+# ---- "this email is not for me" (notificaciones) ------------------------------------------
+
+SECRETO = "s" * 40
+
+
+def test_email_footer_has_report_link_only_when_configured():
+    c = construir_correo("adultez", "Ana", NUM, TXT, enlace_reporte="http://localhost:8090/r/abc")
+    assert (
+        'href="http://localhost:8090/r/abc"' in c.html
+        and "¿Este correo no es para usted?" in c.html
+    )
+    assert "http://localhost:8090/r/abc" in c.texto
+    assert "no es para usted" not in construir_correo("adultez", "Ana", NUM, TXT).html
+
+
+def test_run_adds_signed_link_and_skips_reported_patients(engine, tmp_path):
+    from notificaciones.almacen import Almacen
+    from notificaciones.tokens import hash_email, verificar
+
+    db = str(tmp_path / "notificaciones.sqlite3")
+    Almacen(db).registrar(2, "di", hash_email("luis@gmail.com"))  # Luis reported this email
+    cliente = FakeCliente()
+    r = _correr(
+        engine,
+        cliente,
+        notificaciones_url="http://localhost:8090",
+        notificaciones_secreto=SECRETO,
+        notificaciones_db_path=db,
+    )
+    destinos = {d: c for d, c in cliente.enviados}
+    assert "luis@gmail.com" not in destinos and r.suprimidos == 1
+    enlace = destinos["fam@gmail.com"].html.split('href="http://localhost:8090/r/')[1].split('"')[0]
+    payload = verificar(enlace, SECRETO)
+    assert (payload.id_usuario, payload.origen) == (1, "di")
+
+
+def test_run_without_notificaciones_config_sends_without_link(engine):
+    cliente = FakeCliente()
+    _correr(engine, cliente)
+    assert all("no es para usted" not in c.html for _, c in cliente.enviados)

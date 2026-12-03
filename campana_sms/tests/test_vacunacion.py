@@ -297,3 +297,36 @@ def test_job_passes_banner_urls_to_the_email(engine_ninos):
     )
     ejecutar(s, engine_ninos, correo, RegistroVacunacion(":memory:"), reloj=lambda: A_LAS_7)
     assert all("https://img.example.com/cab.png" in c.html for _, c in correo.enviados)
+
+
+# ---- "this email is not for me" (notificaciones) ------------------------------------------
+
+
+def test_vaccination_email_footer_has_report_link_when_configured():
+    c = construir_correo(
+        "Tomas", HITO["2m"], date(2026, 12, 9), enlace_reporte="http://localhost:8090/r/x"
+    )
+    assert 'href="http://localhost:8090/r/x"' in c.html and "http://localhost:8090/r/x" in c.texto
+    assert "no es para usted" not in construir_correo("Tomas", HITO["2m"], date(2026, 12, 9)).html
+
+
+def test_job_skips_reported_child_and_signs_links(engine_ninos, tmp_path):
+    from notificaciones.almacen import Almacen
+    from notificaciones.tokens import hash_email, verificar
+
+    secreto = "s" * 40
+    db = str(tmp_path / "notificaciones.sqlite3")
+    Almacen(db).registrar(
+        22, "di", hash_email("papa@outlook.com")
+    )  # reported from another campaign
+    correo = FakeCorreo()
+    s = _settings(
+        notificaciones_url="http://localhost:8090",
+        notificaciones_secreto=secreto,
+        notificaciones_db_path=db,
+    )
+    r = ejecutar(s, engine_ninos, correo, RegistroVacunacion(":memory:"), reloj=lambda: A_LAS_7)
+    ((destino, c),) = correo.enviados
+    assert destino == "mama@gmail.com" and r.suprimidos == 1
+    token = c.html.split('href="http://localhost:8090/r/')[1].split('"')[0]
+    assert (verificar(token, secreto).id_usuario, verificar(token, secreto).origen) == (20, "vac")

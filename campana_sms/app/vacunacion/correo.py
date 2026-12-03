@@ -68,6 +68,7 @@ def construir_correo(
     fecha_hito: date,
     cabecera_url: str | None = None,
     pie_url: str | None = None,
+    enlace_reporte: str | None = None,
 ) -> Correo:
     quien = nombre or "su niño o niña"
     e = html.escape
@@ -103,6 +104,7 @@ contagios a otros niños de la familia.</p>
 Recuerde traer el <b>carnet de vacunación</b> y el <b>documento de identidad</b> del niño o niña.</p>
 <p style="color:#52606d;font-size:13px">Si ya recibió estas vacunas, puede ignorar este mensaje y traer el
 carnet en su próxima visita para mantener su registro al día.</p>
+{f'<p style="font-size:12px;color:#52606d">¿Este correo no es para usted? <a href="{e(enlace_reporte, quote=True)}" style="color:#c8102e">Avísenos aquí</a> y no volverá a recibirlo.</p>' if enlace_reporte else ""}
 <p style="color:#9aa5b1;font-size:12px">IPS SISM · Programa Ampliado de Inmunizaciones (PAI). Este correo se
 envía a los afiliados de nuestra IPS para recordar el esquema de vacunación.</p>
 </div>
@@ -117,6 +119,11 @@ envía a los afiliados de nuestra IPS para recordar el esquema de vacunación.</
         f"Horario de vacunación: {HORARIO}.\n"
         "Traiga el carnet de vacunación y el documento.\n"
         "Si ya recibió estas vacunas, puede ignorar este mensaje."
+        + (
+            f"\n¿Este correo no es para usted? Avísenos aquí: {enlace_reporte}"
+            if enlace_reporte
+            else ""
+        )
     )
     return Correo(asunto, cuerpo, texto)
 

@@ -128,6 +128,7 @@ def construir_correo(
     cabecera_url: str | None = None,
     pie_url: str | None = None,
     eps: str | None = None,
+    enlace_reporte: str | None = None,
 ) -> Correo:
     p = PLANTILLAS[curso]
     e = html.escape
@@ -157,6 +158,7 @@ Dar click aquí</a></td></tr></table>
 <b>+57 {e(numero_whatsapp[2:5])} {e(numero_whatsapp[5:8])} {e(numero_whatsapp[8:])}</b>.</p>
 <p>También puede visitarnos en <b>IPS SISM: {e(DIRECCION)}</b>.<br>
 <b>Horario de atención en nuestra sede:</b> {e(HORARIO_SEDE)}</p>
+{f'<p style="font-size:12px;color:#52606d">¿Este correo no es para usted? <a href="{e(enlace_reporte, quote=True)}" style="color:#c8102e">Avísenos aquí</a> y no volverá a recibirlo.</p>' if enlace_reporte else ""}
 <p style="color:#9aa5b1;font-size:12px">IPS SISM · Ruta de Promoción y Mantenimiento de la Salud.
 Este correo se envía a nuestros afiliados para invitarlos a su Valoración Integral de Salud del año.</p>
 </div>
@@ -168,5 +170,10 @@ Este correo se envía a nuestros afiliados para invitarlos a su Valoración Inte
         + f"{p.cuerpo}\n\n{p.llamado}\n{enlace}\n\n"
         f"WhatsApp (AdrianaBOT, 24/7): +{numero_whatsapp}\nIPS SISM: {DIRECCION}\n"
         f"Horario de atención en nuestra sede: {HORARIO_SEDE}"
+        + (
+            f"\n\n¿Este correo no es para usted? Avísenos aquí: {enlace_reporte}"
+            if enlace_reporte
+            else ""
+        )
     )
     return Correo(asunto, cuerpo, texto)

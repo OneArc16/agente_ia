@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 import holidays
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
+from notificaciones.cliente import Notificaciones
 
 from app.brevo import ClienteBrevo
 from app.config import Settings, get_settings
@@ -40,11 +41,21 @@ class Resumen:
     con_valoracion: int = 0
     sin_correo: int = 0
     ya_contactados: int = 0
+    suprimidos: int = 0  # reported as wrong recipient
     pendientes: int = 0
     enviados: int = 0
     fallidos: int = 0
     por_curso: Counter = field(default_factory=Counter)
     por_eps: Counter = field(default_factory=Counter)
+
+
+def notificaciones_de(settings: Settings) -> Notificaciones:
+    secreto = (
+        settings.notificaciones_secreto.get_secret_value()
+        if settings.notificaciones_secreto
+        else None
+    )
+    return Notificaciones(settings.notificaciones_url, secreto, settings.notificaciones_db_path)
 
 
 def es_habil(dia) -> bool:
@@ -64,12 +75,15 @@ def ejecutar(
     hoy = ahora.astimezone(ZoneInfo(settings.timezone)).date()
     sel = seleccionar(engine, settings.ids_contratos, hoy)
     bloqueados = registro.bloqueados(ahora, settings.reenvio_dias)
-    pendientes = [p for p in sel.pacientes if p.id_usuario not in bloqueados]
+    notif = notificaciones_de(settings)
+    no_bloqueados = [p for p in sel.pacientes if p.id_usuario not in bloqueados]
+    pendientes = [p for p in no_bloqueados if not notif.suprimido(p.id_usuario, p.correo)]
     r = Resumen(
         capitados=sel.capitados,
         con_valoracion=sel.con_valoracion,
         sin_correo=sel.sin_correo,
-        ya_contactados=len(sel.pacientes) - len(pendientes),
+        ya_contactados=len(sel.pacientes) - len(no_bloqueados),
+        suprimidos=len(no_bloqueados) - len(pendientes),
         pendientes=len(pendientes),
     )
     for p in pendientes[:limite]:
@@ -81,6 +95,7 @@ def ejecutar(
             settings.img_cabecera_url,
             settings.img_pie_url,
             eps=p.eps,
+            enlace_reporte=notif.enlace(p.id_usuario, p.correo, "di"),
         )
         resultado = cliente.enviar(p.correo, correo)
         r.por_curso[p.curso] += 1
@@ -106,12 +121,14 @@ def ejecutar(
         time.sleep(pausa)
     logger.info(
         "induced demand run dry_run=%s capitados=%d con_valoracion=%d sin_correo=%d "
-        "ya_contactados=%d pendientes=%d enviados=%d fallidos=%d por_curso=%s por_eps=%s",
+        "ya_contactados=%d suprimidos=%d pendientes=%d enviados=%d fallidos=%d "
+        "por_curso=%s por_eps=%s",
         settings.dry_run,
         r.capitados,
         r.con_valoracion,
         r.sin_correo,
         r.ya_contactados,
+        r.suprimidos,
         r.pendientes,
         r.enviados,
         r.fallidos,

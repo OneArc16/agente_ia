@@ -12,9 +12,9 @@ Branch: `feat/campana-sms` · Project: `notificaciones/` (FastAPI + SQLite, inst
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S2 | inline | in progress | |
-| T2 | S2 | inline | pending | |
-| T3 | S2 | inline | pending | |
+| T1 | S2 | inline | done | 807ae0f |
+| T2 | S2 | inline | done | 933cb79 |
+| T3 | S2 | inline | done (pending local e2e) | next |
 
 - T1: package `notificaciones`: tokens, store, sender helpers (link + suppression), web confirmation pages.
 - T2: daily SIAU report (Excel from DNA Plus read-only + Brevo).
@@ -25,3 +25,4 @@ Branch: `feat/campana-sms` · Project: `notificaciones/` (FastAPI + SQLite, inst
 - **L1** (2026-12-03, user): request quoted in S1.
 - **L2** (2026-12-03, user): approved recommended design, local testing first.
 - **L3** (decisions): token payload = internal patient id + origin + short SHA-256 of the email, HMAC-SHA256 signed, base64url (no names, documents or emails in the URL). Suppression key = (patient id, email hash): a corrected email in DNA Plus is not suppressed.
+- **L4** (evidence, T1-T3): notificaciones 22 tests; demanda_inducida 42; campana_sms 96. Senders install the package with `pip install -e ../notificaciones`; without NOTIFICACIONES_* config they send without link (backward compatible).
