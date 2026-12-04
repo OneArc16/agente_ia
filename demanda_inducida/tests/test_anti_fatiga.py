@@ -11,7 +11,7 @@ from sqlalchemy import text
 
 from app.brevo import BREVO_EVENTS_URL, ClienteBrevo, ResultadoCorreo
 from app.config import Settings
-from app.job import ejecutar, limite_por_cupos
+from app.job import ejecutar, limite_por_cupos, orden_estable
 from app.mensajes import construir_correo, construir_correo_familia
 from app.pacientes import Paciente
 from app.registro import Registro
@@ -298,3 +298,20 @@ def test_existing_send_log_is_migrated_as_step_one(tmp_path):
     h = Registro(ruta).historial(2026)[5]
     assert (h.pasos, h.ultimo, h.mensajes) == (1, T0, (("<x>", T0),))
     assert sqlite3.connect(ruta).execute("SELECT paso FROM envios").fetchone() == (1,)
+
+
+# ---- Fair queue order within a priority ----------------------------------------------------
+
+
+def test_queue_order_mixes_old_and_new_patients_and_is_stable():
+    antiguos, nuevos = range(1, 201), range(500_001, 500_201)  # low ids vs recently registered
+    orden = sorted([*antiguos, *nuevos], key=lambda i: orden_estable(i, 2026))
+    assert 25 <= len(set(orden[:100]) & set(nuevos)) <= 75  # new patients are not left last
+    assert orden == sorted([*nuevos, *antiguos], key=lambda i: orden_estable(i, 2026))  # stable
+    assert orden != sorted(orden, key=lambda i: orden_estable(i, 2027))  # reshuffled each year
+
+
+def test_birthday_month_still_goes_before_the_fair_order(engine):
+    _alta(engine, 999_999, "NUEVA", "PACIENTE", "1990-04-05", "nueva@gmail.com")  # April, high id
+    enviados = _correr(engine, ABRIL, limite=1).enviados
+    assert [d for d, _ in enviados] == ["nueva@gmail.com"]

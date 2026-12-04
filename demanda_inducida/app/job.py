@@ -19,6 +19,7 @@ Colombian holidays are skipped.
 """
 
 import argparse
+import hashlib
 import logging
 import signal
 import sys
@@ -114,6 +115,16 @@ def _prioridad(paso: int, nacimiento: date | None, hoy: date) -> int | None:
     if mes == hoy.month:
         return 1
     return 2 if mes < hoy.month else None
+
+
+def orden_estable(id_usuario: int, anio: int) -> int:
+    """Pseudo-random queue position within a priority, stable for the whole year.
+
+    Ordering by IdUsuario always left the most recently registered patients (most of FOMAG)
+    at the end of the queue; a hash mixes insurers and old/new patients fairly, while the
+    order stays the same from one day to the next.
+    """
+    return int.from_bytes(hashlib.sha256(f"{anio}:{id_usuario}".encode()).digest()[:8], "big")
 
 
 def _candidatos(sel, historial, hoy, settings, r: Resumen) -> list[_Candidato]:
@@ -249,7 +260,8 @@ def ejecutar(
         elif hash_email(correo) in contactados:
             r.tope_semanal += 1
         else:
-            familias.append((min(prioridades), min(c.paciente.id_usuario for c in grupo), grupo))
+            id_familia = min(c.paciente.id_usuario for c in grupo)
+            familias.append((min(prioridades), orden_estable(id_familia, hoy.year), grupo))
     familias.sort(key=lambda f: f[:2])
     r.direcciones = len(familias)
 
