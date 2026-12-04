@@ -493,7 +493,8 @@ def test_child_without_email_gets_one_sms_per_milestone(engine_ninos):
             sms=sms,
         )
     ((telefono, texto),) = sms.enviados
-    assert telefono == "573000000023" and "EVA DIAZ" in texto and "2 meses" in texto
+    assert telefono == "573000000023" and "2 meses" in texto
+    assert "a EVA le tocan" in texto and "DIAZ" not in texto  # first name only
     assert reg.estado_sms(23, "2m") == "SMS enviado"
 
 

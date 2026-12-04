@@ -34,6 +34,7 @@ class Nino:
     correo: str | None
     eps: str = "SIN EPS"  # display name, see app.eps
     telefono: str | None = None  # Colombian mobile 57XXXXXXXXXX (Teléfono, else Celular)
+    primer_nombre: str = ""  # first given name only (SMS)
 
 
 def nombre_corto(primer_nombre: str | None, primer_apellido: str | None) -> str:
@@ -69,5 +70,6 @@ def seleccionar_ninos(engine: Engine, contratos: list[int], hoy: date) -> list[N
                 correo=correo_valido(f["email"], f["correo"]),
                 eps=nombre_eps(f["eps"]),
                 telefono=movil_co(f["telefono"]) or movil_co(f["celular"]),
+                primer_nombre=nombre_corto(f["Primer_nombre"], None),
             )
     return list(ninos.values())

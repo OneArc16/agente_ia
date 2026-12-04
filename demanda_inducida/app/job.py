@@ -173,7 +173,8 @@ def _enviar_sms(settings, sel, cliente, registro, sms, hoy: date, reloj, pausa, 
     for telefono, grupo in grupos[: settings.limite_sms_por_ejecucion]:
         if len(grupo) == 1:
             p = grupo[0][1]
-            texto = mensaje_sms(p.curso, p.nombre, settings.whatsapp_numero)
+            primer_nombre = p.nombre.removesuffix(p.apellido).strip()  # SMS: first name only
+            texto = mensaje_sms(p.curso, primer_nombre, settings.whatsapp_numero)
         else:
             texto = mensaje_sms_familia(len(grupo), settings.whatsapp_numero)
         resultado = sms.enviar(telefono, texto)

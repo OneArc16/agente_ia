@@ -34,7 +34,7 @@ _GSM7 = set(
 )
 _MOVIL_CO = re.compile(r"^3\d{9}$")
 
-# {nombre}: first name + first surname in capitals; {wa}: wa.me link of AdrianaBOT
+# {nombre}: first name in capitals; {wa}: wa.me link of AdrianaBOT
 PLANTILLAS_SMS = {
     "primera_infancia": "IPS SISM: {nombre} tiene pendiente su Valoracion Integral del año. Agende gratis con AdrianaBOT 24/7: {wa} o en Cra 19 #26B-53",
     "infancia": "IPS SISM: {nombre} tiene pendiente su Valoracion Integral del año. Agende gratis con AdrianaBOT 24/7: {wa} o en Cra 19 #26B-53",

@@ -109,7 +109,8 @@ def test_patient_without_email_gets_one_sms_per_year(engine):
     sms = FakeSms()
     r, reg = _correr(engine, sms)
     ((telefono, texto),) = sms.enviados
-    assert telefono == "573004444444" and "RAUL RUIZ" in texto  # no email, mobile in Teléfono
+    assert telefono == "573004444444"  # no email, mobile in Teléfono
+    assert texto.startswith("IPS SISM: RAUL, regalate") and "RUIZ" not in texto  # first name only
     assert r.sms_enviados == 1
     otro = FakeSms()
     _correr(engine, otro, registro=reg, cuando=T0 + timedelta(days=40))
@@ -123,7 +124,7 @@ def test_bounced_email_gets_an_sms_with_the_mobile_from_celular(engine):
     _correr(engine, sms, cliente=FakeCliente(rebotes=[("<rebote>", "hardBounces")]), registro=reg)
     telefonos = [t for t, _ in sms.enviados]
     assert telefonos[0] == "573002222222"  # bounces go first; Teléfono is a landline -> Celular
-    assert "LUIS GOMEZ" in sms.enviados[0][1]
+    assert sms.enviados[0][1].startswith("IPS SISM: LUIS, ") and "GOMEZ" not in sms.enviados[0][1]
 
 
 def test_patients_sharing_a_mobile_get_one_family_sms(engine):

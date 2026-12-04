@@ -267,7 +267,7 @@ def _sms(sms, registro, nino: Nino, hito: Hito, fecha: date, motivo: str, reloj,
     if not nino.telefono:
         r.sin_movil += 1
         return
-    resultado = sms.enviar(nino.telefono, mensaje_vacuna(nino.nombre, hito, fecha))
+    resultado = sms.enviar(nino.telefono, mensaje_vacuna(nino.primer_nombre, hito, fecha))
     if resultado.dry_run:
         return
     registro.registrar_sms(
