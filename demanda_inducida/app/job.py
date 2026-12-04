@@ -179,7 +179,10 @@ def _enviar_sms(settings, sel, cliente, registro, sms, hoy: date, reloj, pausa, 
             grupo.append(c)
     grupos = sorted(
         por_movil.items(),
-        key=lambda g: (min(c[0] for c in g[1]), min(c[1].id_usuario for c in g[1])),
+        key=lambda g: (
+            min(c[0] for c in g[1]),
+            orden_estable(min(c[1].id_usuario for c in g[1]), hoy.year),  # fair, like emails
+        ),
     )
     for telefono, grupo in grupos[: settings.limite_sms_por_ejecucion]:
         if len(grupo) == 1:

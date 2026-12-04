@@ -228,3 +228,24 @@ def test_brevo_bounces_by_tag():
         ("<a>", "hardBounces")
     ]
     assert all(c.request.url.params["tags"] == "demanda-inducida" for c in ruta.calls)
+
+
+def test_sms_queue_uses_the_fair_stable_order_not_the_patient_id(engine):
+    from app.job import orden_estable
+
+    # patient 9 has a higher id than RAUL (4) but goes first in the year's mixed order
+    assert orden_estable(9, 2026) < orden_estable(4, 2026)
+    with engine.begin() as c:
+        c.execute(
+            text(
+                "INSERT INTO usuarios VALUES (9,'D9','PEDRO','RUIZ','2015-07-05','ACTIVO','',NULL,'3009999999',NULL)"
+            )
+        )
+        c.execute(
+            text(
+                "INSERT INTO usuariosporcontrato (idContrato, TipoDocumento, NoDocumento) VALUES (1125,'TI','D9')"
+            )
+        )
+    sms = FakeSms()
+    _correr(engine, sms, limite_sms_por_ejecucion=1)
+    assert [t for t, _ in sms.enviados] == ["573009999999"]
