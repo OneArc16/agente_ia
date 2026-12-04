@@ -82,7 +82,7 @@ def _alta(engine, id_usuario, nombre, apellido, nacimiento, correo):
     _sql(
         engine,
         f"INSERT INTO usuarios VALUES ({id_usuario},'D{id_usuario}','{nombre}','{apellido}',"
-        f"'{nacimiento}','ACTIVO','{correo}',NULL)",
+        f"'{nacimiento}','ACTIVO','{correo}',NULL,NULL,NULL)",
         "INSERT INTO usuariosporcontrato (idContrato, TipoDocumento, NoDocumento) "
         f"VALUES (1125,'CC','D{id_usuario}')",
     )

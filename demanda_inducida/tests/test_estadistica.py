@@ -251,3 +251,18 @@ def test_brevo_payload_carries_the_attachment():
     assert cuerpo["attachment"] == [{"name": "r.xlsx", "content": base64.b64encode(b"PK").decode()}]
     ClienteBrevo(s).enviar("a@s.co", Correo("A", "<p>h</p>", "t"))
     assert "attachment" not in json.loads(ruta.calls[1].request.content)
+
+
+def test_statistics_show_sms_in_body_and_excel(tmp_path):
+    reg = _registro()
+    reg.registrar_sms(3, "vejez", "FOMAG", "sin_correo", A_LAS_9, True, "<s>", None)
+    reg.registrar_sms(1, "primera_infancia", "COOSALUD", "rebote", A_LAS_9, False, None, "x")
+    cliente = FakeCliente()
+    enviar_estadistica_del_dia(_settings(tmp_path), reg, cliente, A_LAS_9, engine=_engine())
+    correo = cliente.enviados[0][1]
+    assert "Pacientes avisados por SMS: <b>1</b>" in correo.html
+    _, filas = _excel(correo)
+    estados = [f[9] for f in filas[1:]]
+    assert "SMS enviado (sin correo)" in estados
+    assert "SMS no enviado (x)" in estados
+    assert len(filas) == 1 + 5 + 2

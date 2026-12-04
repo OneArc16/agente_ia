@@ -12,13 +12,15 @@ from datetime import date, timedelta
 from sqlalchemy import Engine, bindparam, text
 
 from app.eps import nombre_eps
+from app.sms import movil_co
 
 _EMAIL = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[A-Za-z]{2,}$")
 
 _SQL_CAPITADOS = text(
     """
     SELECT DISTINCT u.IdUsuario, u.Primer_nombre, u.Primer_apellido, u.Fecha_nacimient,
-           u.email AS email, u.`CorreoElectrónico` AS correo, k.Cod_entidad AS eps
+           u.email AS email, u.`CorreoElectrónico` AS correo, k.Cod_entidad AS eps,
+           u.`Teléfono` AS telefono, u.Celular AS celular
     FROM usuariosporcontrato upc
     JOIN contratos k ON k.idContrato = upc.idContrato
     JOIN usuarios u ON u.`Identificación_usuario` = upc.NoDocumento
@@ -73,6 +75,7 @@ class Paciente:
     eps: str
     apellido: str = ""  # first surname, capitalized (family greeting)
     nacimiento: date | None = None  # birthday month schedules the first invitation
+    telefono: str | None = None  # Colombian mobile 57XXXXXXXXXX (Teléfono, else Celular)
 
 
 @dataclass(frozen=True)
@@ -82,6 +85,7 @@ class Seleccion:
     con_valoracion: int
     sin_correo: int
     con_cita: int = 0
+    sin_correo_lista: tuple = ()  # Paciente without a valid email (correo=""), for SMS
 
 
 def edad(nacimiento: date, hoy: date) -> int:
@@ -134,6 +138,7 @@ def seleccionar(engine: Engine, contratos: list[int], hoy: date) -> Seleccion:
             if str(x or "").strip().isdigit()
         }
     pacientes: list[Paciente] = []
+    sin_correo: list[Paciente] = []
     vistos: set[int] = set()
     n_vi = n_sin_correo = n_cita = 0
     for f in filas:
@@ -150,21 +155,22 @@ def seleccionar(engine: Engine, contratos: list[int], hoy: date) -> Seleccion:
         nacimiento = _fecha(f["Fecha_nacimient"])
         curso = curso_de_vida(nacimiento, hoy) if nacimiento and nacimiento <= hoy else None
         correo = correo_valido(f["email"], f["correo"])
-        if curso is None or correo is None:
-            n_sin_correo += correo is None
+        if correo is None:
+            n_sin_correo += 1
+        if curso is None:
             continue
-        pacientes.append(
-            Paciente(
-                id_usuario=id_usuario,
-                nombre=nombre_corto(f["Primer_nombre"], f["Primer_apellido"]),
-                curso=curso,
-                correo=correo,
-                eps=nombre_eps(f["eps"]),
-                apellido=nombre_corto(None, f["Primer_apellido"]),
-                nacimiento=nacimiento,
-            )
+        paciente = Paciente(
+            id_usuario=id_usuario,
+            nombre=nombre_corto(f["Primer_nombre"], f["Primer_apellido"]),
+            curso=curso,
+            correo=correo or "",
+            eps=nombre_eps(f["eps"]),
+            apellido=nombre_corto(None, f["Primer_apellido"]),
+            nacimiento=nacimiento,
+            telefono=movil_co(f.get("telefono")) or movil_co(f.get("celular")),
         )
-    return Seleccion(pacientes, len(vistos), n_vi, n_sin_correo, n_cita)
+        (pacientes if correo else sin_correo).append(paciente)
+    return Seleccion(pacientes, len(vistos), n_vi, n_sin_correo, n_cita, tuple(sin_correo))
 
 
 def cupos_libres(engine: Engine, hoy: date, dias: int) -> int:

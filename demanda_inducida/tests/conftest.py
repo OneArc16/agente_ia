@@ -28,6 +28,11 @@ _SQL = [
     "(1125,'RC','D1'),(1125,'CC','D2'),(1125,'CC','D3'),(1125,'CC','D4'),(1125,'TI','D5'),(1115,'CC','D6'),(1118,'CC','D7')",
     "INSERT INTO consultas VALUES (100,'890201','11','2026-06-01'),(101,'890201','11','2025-12-15'),(102,'890201','44','2026-10-01')",
     "INSERT INTO factura VALUES (100,3),(101,7),(102,2)",
+    # phones added after the positional inserts above (Teléfono, Celular)
+    "ALTER TABLE usuarios ADD COLUMN `Teléfono` TEXT",
+    "ALTER TABLE usuarios ADD COLUMN Celular TEXT",
+    "UPDATE usuarios SET `Teléfono` = '3004444444' WHERE IdUsuario = 4",  # no email, mobile
+    "UPDATE usuarios SET `Teléfono` = '6015551234', Celular = '3002222222' WHERE IdUsuario = 2",
 ]
 
 

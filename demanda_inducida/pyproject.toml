@@ -42,3 +42,5 @@ select = ["E", "F", "I", "UP", "B"]
 "app/estadistica.py" = ["E501"]  # HTML email template
 "tests/test_demanda.py" = ["E501"]
 "tests/test_estadistica.py" = ["E501"]
+"tests/test_sms_demanda.py" = ["E501"]
+"app/sms.py" = ["E501"]  # SMS copy

@@ -72,6 +72,12 @@ class Settings(BaseSettings):
     timezone: str = "America/Bogota"
     registro_path: str = "data/registro_demanda.sqlite3"
 
+    # SMS (Brevo transactional SMS): patients without email or whose email bounced. Off by default.
+    sms_demanda: bool = False
+    brevo_sms_api_key: SecretStr | None = None
+    brevo_sms_sender: str | None = Field(default=None, max_length=11)
+    limite_sms_por_ejecucion: int = Field(default=50, ge=0)
+
     # Weekly results email (Mondays): recipients file kept out of git, one email per line
     reporte_destinatarios_archivo: str = "destinatarios.txt"
     hora_reporte: str = Field(default="08:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")

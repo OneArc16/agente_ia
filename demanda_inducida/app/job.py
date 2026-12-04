@@ -43,6 +43,7 @@ from app.mensajes import construir_correo, construir_correo_familia
 from app.pacientes import Paciente, cupos_libres, seleccionar
 from app.registro import Historial, Registro
 from app.reporte import enviar_reporte
+from app.sms import ClienteSms, mensaje_sms, mensaje_sms_familia
 
 logger = logging.getLogger(__name__)
 _ERRORES_DE_CUENTA = {"unauthorized", "permission_denied", "not_enough_credits"}
@@ -64,6 +65,9 @@ class Resumen:
     suprimidos: int = 0  # addresses reported as wrong recipient
     bajas: int = 0  # addresses that opted out
     tope_semanal: int = 0  # addresses emailed by any campaign in the last days
+    sms_enviados: int = 0  # SMS (a family SMS counts once)
+    sms_fallidos: int = 0
+    sin_movil: int = 0  # due for an SMS (no email / bounced) but without a Colombian mobile
     direcciones: int = 0  # addresses with someone due today
     cupos_libres: int | None = None
     limite: int = 0
@@ -137,6 +141,66 @@ def _abrio_alguno(cliente, h: Historial | None, hoy: date) -> bool:
     return False
 
 
+def _enviar_sms(settings, sel, cliente, registro, sms, hoy: date, reloj, pausa, r) -> None:
+    """At most one SMS per patient per year: bounced invitation emails first, then patients
+    without email (birthday month first); one SMS per mobile; LIMITE_SMS_POR_EJECUCION SMS."""
+    ya = registro.con_sms(hoy.year)
+    candidatos: list[tuple[int, Paciente, str]] = []  # (priority, patient, reason)
+    rebotes = cliente.rebotes(hoy - timedelta(days=7), hoy)
+    if rebotes is None:
+        logger.error("ALERT induced demand bounces not read from Brevo: no SMS for them today")
+    else:
+        rebotados = registro.pacientes_por_mensaje([m for m, _ in rebotes])
+        candidatos += [(0, p, "rebote") for p in sel.pacientes if p.id_usuario in rebotados]
+    for p in sel.sin_correo_lista:
+        prioridad = _prioridad(1, p.nacimiento, hoy)
+        if prioridad is not None:
+            candidatos.append((prioridad, p, "sin_correo"))
+    por_movil: dict[str, list[tuple[int, Paciente, str]]] = {}
+    for c in candidatos:
+        if c[1].id_usuario in ya:
+            continue
+        if not c[1].telefono:
+            r.sin_movil += 1
+            continue
+        grupo = por_movil.setdefault(c[1].telefono, [])
+        if all(p.id_usuario != c[1].id_usuario for _, p, _ in grupo):
+            grupo.append(c)
+    grupos = sorted(
+        por_movil.items(),
+        key=lambda g: (min(c[0] for c in g[1]), min(c[1].id_usuario for c in g[1])),
+    )
+    for telefono, grupo in grupos[: settings.limite_sms_por_ejecucion]:
+        if len(grupo) == 1:
+            p = grupo[0][1]
+            texto = mensaje_sms(p.curso, p.nombre, settings.whatsapp_numero)
+        else:
+            texto = mensaje_sms_familia(len(grupo), settings.whatsapp_numero)
+        resultado = sms.enviar(telefono, texto)
+        if resultado.dry_run:
+            continue
+        cuando = reloj()
+        for _, p, motivo in grupo:
+            registro.registrar_sms(
+                p.id_usuario,
+                p.curso,
+                p.eps,
+                motivo,
+                cuando,
+                resultado.ok,
+                resultado.message_id,
+                resultado.error,
+            )
+        if resultado.ok:
+            r.sms_enviados += 1
+        else:
+            r.sms_fallidos += 1
+            logger.error("ALERT induced demand SMS failed error=%s", resultado.error)
+            if resultado.error in _ERRORES_DE_CUENTA:
+                break
+        time.sleep(pausa)
+
+
 def ejecutar(
     settings: Settings,
     engine,
@@ -145,7 +209,9 @@ def ejecutar(
     limite: int,
     reloj: Callable[[], datetime] = lambda: datetime.now(UTC),
     pausa: float = 0.2,
+    sms=None,
 ) -> Resumen:
+    """sms: ClienteSms when SMS_DEMANDA is on (patients without email or with a bounced one)."""
     ahora = reloj()
     hoy = ahora.astimezone(ZoneInfo(settings.timezone)).date()
     sel = seleccionar(engine, settings.ids_contratos, hoy)
@@ -255,11 +321,14 @@ def ejecutar(
                 logger.error("ALERT stopping run: %s", resultado.error)
                 break
         time.sleep(pausa)
+    if sms is not None:
+        _enviar_sms(settings, sel, cliente, registro, sms, hoy, reloj, pausa, r)
     logger.info(
         "induced demand run dry_run=%s capitados=%d con_valoracion=%d con_cita=%d "
         "sin_correo=%d completos=%d en_espera=%d sin_apertura=%d suprimidos=%d bajas=%d "
         "tope_semanal=%d direcciones=%d cupos_libres=%s limite=%d enviados=%d "
-        "pacientes_incluidos=%d fallidos=%d por_paso=%s por_curso=%s por_eps=%s",
+        "pacientes_incluidos=%d fallidos=%d sms_enviados=%d sms_fallidos=%d sin_movil=%d "
+        "por_paso=%s por_curso=%s por_eps=%s",
         settings.dry_run,
         r.capitados,
         r.con_valoracion,
@@ -277,6 +346,9 @@ def ejecutar(
         r.enviados,
         r.pacientes_incluidos,
         r.fallidos,
+        r.sms_enviados,
+        r.sms_fallidos,
+        r.sin_movil,
         dict(r.por_paso),
         dict(r.por_curso),
         dict(r.por_eps),
@@ -300,6 +372,7 @@ def main(argv: list[str] | None = None) -> int:
     engine = make_engine_solo_lectura(settings.atenciones_database_url.get_secret_value())
     cliente = ClienteBrevo(settings)
     registro = Registro(settings.registro_path)
+    sms = ClienteSms(settings) if settings.sms_demanda else None
     limite = args.limite or settings.limite_por_ejecucion
     zona = ZoneInfo(settings.timezone)
 
@@ -308,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
             logger.info("holiday: no induced demand emails today")
             return
         try:
-            ejecutar(settings, engine, cliente, registro, limite)
+            ejecutar(settings, engine, cliente, registro, limite, sms=sms)
         except Exception:
             logger.exception("ALERT induced demand run failed")
         # Right after the day's emails: statistics by life course and insurer
@@ -323,7 +396,7 @@ def main(argv: list[str] | None = None) -> int:
         estado = enviar_reporte(settings, engine, registro, notif, cliente, datetime.now(UTC))
         return 1 if estado == "failed" else 0
     if args.once:
-        ejecutar(settings, engine, cliente, registro, limite)
+        ejecutar(settings, engine, cliente, registro, limite, sms=sms)
         enviar_estadistica_del_dia(settings, registro, cliente, datetime.now(UTC), engine=engine)
         return 0
     hora, minuto = (int(x) for x in settings.hora_envio.split(":"))

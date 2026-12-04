@@ -24,6 +24,7 @@ BREVO_EMAIL_URL = "https://api.brevo.com/v3/smtp/email"
 BREVO_EVENTS_URL = "https://api.brevo.com/v3/smtp/statistics/events"
 BREVO_AGGREGATED_URL = "https://api.brevo.com/v3/smtp/statistics/aggregatedReport"
 TAG = "demanda-inducida"
+TIPOS_REBOTE = ("hardBounces", "softBounces", "blocked", "invalid")
 
 
 class CorreoConfigError(RuntimeError):
@@ -165,3 +166,27 @@ class ClienteBrevo:
             return None
         eventos = datos.get("events") or []
         return {e.get("event") for e in eventos if isinstance(e, dict) and e.get("event")}
+
+    def rebotes(self, desde: date, hasta: date) -> list[tuple[str, str]] | None:
+        """(messageId, bounce type) of this campaign's emails; None if Brevo can't be read."""
+        salida: list[tuple[str, str]] = []
+        for tipo in TIPOS_REBOTE:
+            datos = self._leer(
+                BREVO_EVENTS_URL,
+                {
+                    "tags": TAG,
+                    "event": tipo,
+                    "startDate": desde.isoformat(),
+                    "endDate": hasta.isoformat(),
+                    "limit": 2500,
+                },
+            )
+            if datos is None:
+                return None
+            eventos = datos.get("events") or []
+            salida += [
+                (e["messageId"], tipo)
+                for e in eventos
+                if isinstance(e, dict) and e.get("messageId")
+            ]
+        return salida

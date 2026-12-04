@@ -113,8 +113,12 @@ def calcular(filas: list[tuple[str, str, str | None, int, bool]], dia: date) -> 
 
 
 def construir(
-    est: Estadisticas, cabecera_url: str | None = None, pie_url: str | None = None
+    est: Estadisticas,
+    cabecera_url: str | None = None,
+    pie_url: str | None = None,
+    sms: int | None = None,
 ) -> Correo:
+    """sms: patients reached by SMS that day (None: SMS not reported)."""
     e = html.escape
     asunto = (
         "Demanda inducida Valoración Integral – correos enviados – "
@@ -140,6 +144,7 @@ def construir(
 <p style="font-size:18px;margin:8px 0"><b>Correos enviados: {est.correos}</b>
 {"".join(f" &nbsp;·&nbsp; {e(c)}: <b>{est.correos_eps[c]}</b>" for c in est.columnas)}</p>
 <p>Correos que fallaron: <b>{est.fallidos}</b></p>
+{f'<p>Pacientes avisados por SMS: <b>{sms}</b> <span style="color:#52606d;font-size:13px">(sin correo o con correo rebotado)</span></p>' if sms is not None else ""}
 <table style="border-collapse:collapse;margin:10px 0">
 <tr><th style="{_TH}">Curso de vida</th>{encabezado}<th style="{_TH}">Total</th></tr>
 {"".join(filas)}
@@ -158,6 +163,8 @@ correo reciben un solo correo familiar, que suma en el curso de vida de cada int
     ]
     lineas += [f"  {c}: {est.correos_eps[c]}" for c in est.columnas]
     lineas.append(f"Fallidos: {est.fallidos}")
+    if sms is not None:
+        lineas.append(f"Pacientes avisados por SMS: {sms}")
     lineas.append("Pacientes invitados por curso de vida:")
     for curso, etiqueta in CURSOS_ETIQUETA.items():
         detalle = ", ".join(f"{c} {est.pacientes[(curso, c)]}" for c in est.columnas)
@@ -169,30 +176,48 @@ def _texto(valor) -> str:
     return " ".join(str(valor or "").split())
 
 
-def filas_excel(engine: Engine, intentos: list[tuple]) -> list[tuple]:
-    """intentos: (id_usuario, curso, eps, message_id, ok, error) -> one Excel row each."""
-    if not intentos:
+def _estado_correo(ok: bool, error: str | None, por_correo: Counter, message_id) -> str:
+    if not ok:
+        return f"No enviado ({error or 'error'})"
+    if por_correo[message_id] > 1:
+        return f"Enviado (correo familiar, {por_correo[message_id]} pacientes)"
+    return "Enviado"
+
+
+_MOTIVO_SMS = {"sin_correo": "sin correo", "rebote": "correo rebotado"}
+
+
+def filas_excel(engine: Engine, intentos: list[tuple], sms: list[tuple] = ()) -> list[tuple]:
+    """intentos: (id_usuario, curso, eps, message_id, ok, error) of emails;
+    sms: (id_usuario, curso, eps, motivo, ok, error) of SMS -> one Excel row each."""
+    por_correo = Counter(m for _, _, _, m, ok, _ in intentos if ok and m)
+    items = [(i, c, e, _estado_correo(ok, err, por_correo, m)) for i, c, e, m, ok, err in intentos]
+    items += [
+        (
+            i,
+            c,
+            e,
+            f"SMS enviado ({_MOTIVO_SMS.get(m, m)})"
+            if ok
+            else f"SMS no enviado ({err or 'error'})",
+        )
+        for i, c, e, m, ok, err in sms
+    ]
+    if not items:
         return []
-    ids = sorted({i for i, *_ in intentos})
+    ids = sorted({i for i, *_ in items})
     with engine.connect() as conn:
         pacientes = {
             int(f["IdUsuario"]): f for f in conn.execute(_SQL_PACIENTES, {"ids": ids}).mappings()
         }
-    por_correo = Counter(m for _, _, _, m, ok, _ in intentos if ok and m)
     filas = []
-    for id_usuario, curso, eps, message_id, ok, error in intentos:
+    for id_usuario, curso, eps, estado in items:
         p = pacientes.get(id_usuario, {})
         nombres = " ".join(
             _texto(p.get(k))
             for k in ("Primer_nombre", "Segundo_nombre", "Primer_apellido", "Segundo_apellido")
             if _texto(p.get(k))
         )
-        if not ok:
-            estado = f"No enviado ({error or 'error'})"
-        elif por_correo[message_id] > 1:
-            estado = f"Enviado (correo familiar, {por_correo[message_id]} pacientes)"
-        else:
-            estado = "Enviado"
         filas.append(
             (
                 _texto(p.get("tipo")),
@@ -239,7 +264,10 @@ def _adjunto(engine: Engine | None, registro, inicio: datetime, dia: date) -> tu
     if engine is None:
         return ()
     try:
-        filas = filas_excel(engine, registro.pacientes_entre(inicio, inicio + timedelta(days=1)))
+        fin = inicio + timedelta(days=1)
+        filas = filas_excel(
+            engine, registro.pacientes_entre(inicio, fin), registro.sms_entre(inicio, fin)
+        )
         if not filas:
             return ()
         return ((f"demanda_inducida_{dia.isoformat()}.xlsx", construir_excel(filas)),)
@@ -267,7 +295,13 @@ def enviar_estadistica_del_dia(
         destinatarios = settings.destinatarios_reporte
         if not destinatarios:
             raise ValueError("no recipients (destinatarios.txt missing or empty)")
-        correo = construir(est, settings.img_cabecera_url, settings.img_pie_url)
+        sms = sum(1 for *_, ok, _ in registro.sms_entre(inicio, inicio + timedelta(days=1)) if ok)
+        correo = construir(
+            est,
+            settings.img_cabecera_url,
+            settings.img_pie_url,
+            sms=sms if (settings.sms_demanda or sms) else None,
+        )
         adjuntos = _adjunto(engine, registro, inicio, dia)
         if adjuntos:
             correo = replace(correo, adjuntos=adjuntos)
