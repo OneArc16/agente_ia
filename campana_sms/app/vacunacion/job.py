@@ -65,7 +65,8 @@ class RegistroVacunacion:
     def __init__(self, path: str) -> None:
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(path, isolation_level=None)
+        # APScheduler runs jobs in a worker thread, not the thread that opened the connection
+        self._conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
         self._conn.execute(
             """CREATE TABLE IF NOT EXISTS recordatorios_vacuna (
                    id INTEGER PRIMARY KEY, id_usuario INTEGER NOT NULL, hito TEXT NOT NULL,
