@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     limite_por_ejecucion: int = Field(default=200, gt=0)
     timezone: str = "America/Bogota"
     registro_path: str = "data/registro_sms.sqlite3"
+    # SMS for vaccination reminders: children without email or whose email bounced (off by default)
+    sms_vacunacion: bool = False
 
     # Vaccination reminder emails (Brevo transactional email key, not the SMS key)
     # Also accepts the names used by reporte_atenciones (BREVO_API_KEY, REPORTE_REMITENTE_EMAIL).

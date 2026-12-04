@@ -274,3 +274,16 @@ def test_brevo_bounces_error_returns_none(tmp_path):
         ClienteCorreoBrevo(_settings(tmp_path)).rebotes(date(2026, 11, 25), date(2026, 12, 2))
         is None
     )
+
+
+def test_excel_and_body_show_the_sms_status(tmp_path):
+    reg = _registro_completo()
+    reg.registrar_sms(3, "4m", "sin_correo", A_LAS_7, True, "<s>", None)
+    reg.registrar_sms(9, "4m", "rebote", A_LAS_7, False, None, "not_enough_credits")
+    correo = FakeCorreo(rebotes=[("<b>", "hardBounces")])
+    enviar_reporte_del_dia(_settings(tmp_path), reg, correo, A_LAS_7, engine=_engine_con_tres())
+    _, filas = _excel(correo.enviados[0][1])
+    por_doc = {f[1]: f for f in filas[1:]}
+    assert por_doc["1100000003"][10] == "Sin correo registrado · SMS enviado"
+    assert por_doc["1100000009"][10].endswith("· SMS no enviado (not_enough_credits)")
+    assert "SMS enviados (sin correo o rebotados): <b>1</b>" in correo.enviados[0][1].html

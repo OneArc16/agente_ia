@@ -27,12 +27,14 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
 from notificaciones.cliente import Notificaciones
 
+from app.brevo_sms import ClienteSmsBrevo, validar_config_sms
 from app.config import Settings, get_settings
 from app.db import make_engine_solo_lectura
 from app.vacunacion.correo import ClienteCorreoBrevo, construir_correo
 from app.vacunacion.esquema import ESQUEMA, Hito
 from app.vacunacion.ninos import Nino, seleccionar_ninos
 from app.vacunacion.reporte import enviar_reporte_del_dia
+from app.vacunacion.sms import mensaje_vacuna
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +82,13 @@ class RegistroVacunacion:
             """CREATE TABLE IF NOT EXISTS sin_correo (
                    id_usuario INTEGER NOT NULL, hito TEXT NOT NULL, eps TEXT,
                    registrado_en TEXT NOT NULL, PRIMARY KEY (id_usuario, hito))"""
+        )
+        # SMS sent instead of (no email) or after (bounced) the reminder email
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS sms_vacuna (
+                   id_usuario INTEGER NOT NULL, hito TEXT NOT NULL, motivo TEXT NOT NULL,
+                   enviado_en TEXT NOT NULL, ok INTEGER NOT NULL, message_id TEXT, error TEXT,
+                   PRIMARY KEY (id_usuario, hito))"""
         )
         # Bounced reminders already listed in a daily Excel
         self._conn.execute(
@@ -151,6 +160,49 @@ class RegistroVacunacion:
             [(m, cuando.astimezone(UTC).isoformat()) for m in message_ids],
         )
 
+    def registrar_sms(
+        self,
+        id_usuario: int,
+        hito: str,
+        motivo: str,
+        cuando: datetime,
+        ok: bool,
+        message_id: str | None,
+        error: str | None,
+    ) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO sms_vacuna "
+            "(id_usuario, hito, motivo, enviado_en, ok, message_id, error) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                id_usuario,
+                hito,
+                motivo,
+                cuando.astimezone(UTC).isoformat(),
+                int(ok),
+                message_id,
+                error,
+            ),
+        )
+
+    def estado_sms(self, id_usuario: int, hito: str) -> str | None:
+        """'SMS enviado', 'SMS no enviado (error)' or None when no SMS was attempted."""
+        fila = self._conn.execute(
+            "SELECT ok, error FROM sms_vacuna WHERE id_usuario = ? AND hito = ?",
+            (id_usuario, hito),
+        ).fetchone()
+        if fila is None:
+            return None
+        return "SMS enviado" if fila[0] else f"SMS no enviado ({fila[1] or 'error'})"
+
+    def sms_entre(self, desde: datetime, hasta: datetime) -> int:
+        """Successful SMS in [desde, hasta)."""
+        (n,) = self._conn.execute(
+            "SELECT COUNT(*) FROM sms_vacuna WHERE ok = 1 AND enviado_en >= ? AND enviado_en < ?",
+            (desde.astimezone(UTC).isoformat(), hasta.astimezone(UTC).isoformat()),
+        ).fetchone()
+        return n
+
     def reporte_enviado(self, dia: date) -> bool:
         return (
             self._conn.execute(
@@ -202,7 +254,56 @@ class Resumen:
     suprimidos: int = 0  # reported as wrong recipient
     enviados: int = 0
     fallidos: int = 0
+    sms_enviados: int = 0  # children without email or with a bounced email
+    sms_fallidos: int = 0
+    sin_movil: int = 0  # needed an SMS but have no Colombian mobile
     por_hito: Counter = field(default_factory=Counter)
+
+
+def _sms(sms, registro, nino: Nino, hito: Hito, fecha: date, motivo: str, reloj, r) -> None:
+    """One SMS per child and milestone (failures are retried on the next run)."""
+    if sms is None or registro.estado_sms(nino.id_usuario, hito.clave) == "SMS enviado":
+        return
+    if not nino.telefono:
+        r.sin_movil += 1
+        return
+    resultado = sms.enviar(nino.telefono, mensaje_vacuna(nino.nombre, hito, fecha))
+    if resultado.dry_run:
+        return
+    registro.registrar_sms(
+        nino.id_usuario,
+        hito.clave,
+        motivo,
+        reloj(),
+        resultado.ok,
+        resultado.message_id,
+        resultado.error,
+    )
+    if resultado.ok:
+        r.sms_enviados += 1
+    else:
+        r.sms_fallidos += 1
+        logger.error(
+            "ALERT vaccination SMS failed child=%s hito=%s error=%s",
+            nino.id_usuario,
+            hito.clave,
+            resultado.error,
+        )
+
+
+def _sms_rebotes(sms, cliente, registro, ninos: list[Nino], hoy: date, reloj, r) -> None:
+    """SMS to children whose reminder email bounced in the last 7 days."""
+    rebotes = cliente.rebotes(hoy - timedelta(days=7), hoy)
+    if rebotes is None:
+        logger.error("ALERT vaccination bounces not read from Brevo: no SMS for them today")
+        return
+    por_id = {n.id_usuario: n for n in ninos}
+    hitos = {h.clave: h for h in ESQUEMA}
+    for id_usuario, clave, _, _ in registro.envios_por_mensaje([m for m, _ in rebotes]).values():
+        nino, hito = por_id.get(id_usuario), hitos.get(clave)
+        if nino and hito:
+            fecha = sumar_meses(nino.nacimiento, hito.meses)
+            _sms(sms, registro, nino, hito, fecha, "rebote", reloj, r)
 
 
 def ejecutar(
@@ -211,7 +312,9 @@ def ejecutar(
     cliente: ClienteCorreoBrevo,
     registro: RegistroVacunacion,
     reloj: Callable[[], datetime] = lambda: datetime.now(UTC),
+    sms=None,
 ) -> Resumen:
+    """sms: ClienteSmsBrevo when SMS_VACUNACION is on (children without/bounced email)."""
     ahora = reloj()
     hoy = ahora.astimezone(ZoneInfo(settings.timezone)).date()
     r = Resumen()
@@ -231,6 +334,7 @@ def ejecutar(
                 r.sin_correo += 1
                 if not settings.dry_run:  # listed once in the daily Excel for a phone call
                     registro.registrar_sin_correo(nino.id_usuario, hito.clave, nino.eps, reloj())
+                _sms(sms, registro, nino, hito, fecha, "sin_correo", reloj, r)
                 continue
             if registro.enviado(nino.id_usuario, hito.clave):
                 r.ya_enviados += 1
@@ -272,9 +376,12 @@ def ejecutar(
                     hito.clave,
                     resultado.error,
                 )
+    if sms is not None:
+        _sms_rebotes(sms, cliente, registro, ninos, hoy, reloj, r)
     logger.info(
         "vaccination run dry_run=%s ninos=%d con_correo=%d pendientes=%d sin_correo=%d "
-        "ya_enviados=%d suprimidos=%d enviados=%d fallidos=%d por_hito=%s",
+        "ya_enviados=%d suprimidos=%d enviados=%d fallidos=%d sms_enviados=%d sms_fallidos=%d "
+        "sin_movil=%d por_hito=%s",
         settings.dry_run,
         r.ninos,
         r.con_correo,
@@ -284,6 +391,9 @@ def ejecutar(
         r.suprimidos,
         r.enviados,
         r.fallidos,
+        r.sms_enviados,
+        r.sms_fallidos,
+        r.sin_movil,
         dict(r.por_hito),
     )
     return r
@@ -303,10 +413,14 @@ def main(argv: list[str] | None = None) -> int:
     engine = make_engine_solo_lectura(settings.atenciones_database_url.get_secret_value())
     cliente = ClienteCorreoBrevo(settings)
     registro = RegistroVacunacion(settings.registro_path)
+    sms = None
+    if settings.sms_vacunacion:  # SMS to children without email or with a bounced email
+        validar_config_sms(settings)
+        sms = ClienteSmsBrevo(settings)
 
     def tarea() -> None:
         try:
-            ejecutar(settings, engine, cliente, registro)
+            ejecutar(settings, engine, cliente, registro, sms=sms)
         except Exception:
             logger.exception("ALERT vaccination run failed")
         # Right after the day's reminders: statistics email to destinatarios.txt

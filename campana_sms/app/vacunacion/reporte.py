@@ -86,6 +86,7 @@ def construir(
     pie_url: str | None = None,
     sin_correo: int | None = None,
     rebotados: int | None = None,
+    sms: int | None = None,
 ) -> Correo:
     """sin_correo/rebotados: children listed in the Excel for a call (None: not computed)."""
     e = html.escape
@@ -94,6 +95,7 @@ def construir(
         for etiqueta, n in (
             ("Niños sin correo", sin_correo),
             ("Correos rebotados", rebotados),
+            ("SMS enviados (sin correo o rebotados)", sms),
         )
         if n is not None
     )
@@ -146,6 +148,8 @@ vacunas; por eso un correo suma en cada vacuna de su edad. La fila "Correos envi
         lineas.append(f"Niños sin correo: {sin_correo}")
     if rebotados is not None:
         lineas.append(f"Correos rebotados: {rebotados}")
+    if sms is not None:
+        lineas.append(f"SMS enviados: {sms}")
     for hito in ESQUEMA:
         n = {c: est.correos[(hito.clave, c)] for c in est.columnas}
         if any(n.values()):
@@ -238,11 +242,17 @@ _ESTADO_REBOTE = {
 }
 
 
+def _con_sms(registro, id_usuario: int, hito: str, estado: str) -> str:
+    sms = registro.estado_sms(id_usuario, hito)
+    return f"{estado} · {sms}" if sms else estado
+
+
 @dataclass(frozen=True)
 class _Detalle:
     adjuntos: tuple = ()
     sin_correo: int | None = None
     rebotados: int | None = None
+    sms: int | None = None
     rebotes_ids: tuple[str, ...] = ()
 
 
@@ -260,7 +270,9 @@ def _detalle(engine: Engine | None, registro, cliente, inicio: datetime, dia: da
         for i, h, e, ok, error in registro.detalle_entre(inicio, fin)
     ]
     sin_correo = registro.sin_correo_entre(inicio, fin)
-    items += [(i, h, e, "Sin correo registrado") for i, h, e in sin_correo]
+    items += [
+        (i, h, e, _con_sms(registro, i, h, "Sin correo registrado")) for i, h, e in sin_correo
+    ]
     rebotes = cliente.rebotes(dia - timedelta(days=DIAS_REBOTES), dia)
     nuevos: dict[str, str] = {}
     if rebotes is None:
@@ -274,7 +286,7 @@ def _detalle(engine: Engine | None, registro, cliente, inicio: datetime, dia: da
             nuevos[message_id] = tipos[message_id]
             fecha = datetime.fromisoformat(enviado).astimezone(inicio.tzinfo or UTC)
             estado = f"{_ESTADO_REBOTE[tipos[message_id]]} (correo del {fecha:%d/%m/%Y})"
-            items.append((i, h, e, estado))
+            items.append((i, h, e, _con_sms(registro, i, h, estado)))
     try:
         filas = _filas(engine, items)
         adjuntos = (
@@ -285,7 +297,13 @@ def _detalle(engine: Engine | None, registro, cliente, inicio: datetime, dia: da
     except Exception as exc:
         logger.error("ALERT vaccination Excel for %s not built: %s", dia, type(exc).__name__)
         adjuntos = ()
-    return _Detalle(adjuntos, len(sin_correo), len(nuevos), tuple(nuevos) if adjuntos else ())
+    return _Detalle(
+        adjuntos,
+        len(sin_correo),
+        len(nuevos),
+        registro.sms_entre(inicio, fin),
+        tuple(nuevos) if adjuntos else (),
+    )
 
 
 def enviar_reporte_del_dia(
@@ -317,6 +335,7 @@ def enviar_reporte_del_dia(
             settings.vacunacion_img_pie_url,
             sin_correo=detalle.sin_correo,
             rebotados=detalle.rebotados,
+            sms=detalle.sms,
         )
         if detalle.adjuntos:
             correo = replace(correo, adjuntos=detalle.adjuntos)

@@ -8,6 +8,7 @@ from sqlalchemy import Engine, bindparam, text
 
 from app.candidatos import _como_fecha
 from app.eps import nombre_eps
+from app.texto import movil_co
 from app.vacunacion.esquema import EDAD_MAXIMA_ANIOS
 
 _EMAIL = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[A-Za-z]{2,}$")
@@ -15,7 +16,8 @@ _EMAIL = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[A-Za-z]{2,}$")
 _SQL_NINOS = text(
     """
     SELECT DISTINCT u.IdUsuario, u.Primer_nombre, u.Primer_apellido, u.Fecha_nacimient,
-           u.email AS email, u.`CorreoElectrónico` AS correo, k.Cod_entidad AS eps
+           u.email AS email, u.`CorreoElectrónico` AS correo, k.Cod_entidad AS eps,
+           u.`Teléfono` AS telefono, u.Celular AS celular
     FROM usuariosporcontrato upc
     JOIN contratos k ON k.idContrato = upc.idContrato
     JOIN usuarios u ON u.`Identificación_usuario` = upc.NoDocumento
@@ -31,6 +33,7 @@ class Nino:
     nacimiento: date
     correo: str | None
     eps: str = "SIN EPS"  # display name, see app.eps
+    telefono: str | None = None  # Colombian mobile 57XXXXXXXXXX (Teléfono, else Celular)
 
 
 def nombre_corto(primer_nombre: str | None, primer_apellido: str | None) -> str:
@@ -65,5 +68,6 @@ def seleccionar_ninos(engine: Engine, contratos: list[int], hoy: date) -> list[N
                 nacimiento=nacimiento,
                 correo=correo_valido(f["email"], f["correo"]),
                 eps=nombre_eps(f["eps"]),
+                telefono=movil_co(f["telefono"]) or movil_co(f["celular"]),
             )
     return list(ninos.values())

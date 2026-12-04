@@ -9,7 +9,9 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from tenacity import wait_none
 
+from app.brevo_sms import ResultadoSms
 from app.config import Settings
+from app.texto import es_gsm7
 from app.vacunacion.correo import (
     BREVO_EMAIL_URL,
     ClienteCorreoBrevo,
@@ -20,6 +22,7 @@ from app.vacunacion.correo import (
 from app.vacunacion.esquema import ESQUEMA
 from app.vacunacion.job import RegistroVacunacion, ejecutar, hitos_pendientes, sumar_meses
 from app.vacunacion.ninos import Nino, correo_valido, seleccionar_ninos
+from app.vacunacion.sms import mensaje_vacuna
 
 HOY = date(2026, 12, 2)
 A_LAS_7 = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)  # 07:00 Bogota
@@ -50,6 +53,7 @@ def engine_ninos(engine):
             "(1125,'RC','N23'),(1125,'RC','N24'),(1115,'RC','N25')",
         ):
             c.execute(text(sql))
+        c.execute(text("ALTER TABLE usuarios ADD COLUMN Celular TEXT"))
     return engine
 
 
@@ -420,7 +424,7 @@ def test_nine_year_old_gets_the_dengue_reminder(engine_ninos):
         c.execute(
             text(
                 "INSERT INTO usuarios VALUES (26,'N26','SARA','2017-12-05','3000000026','ACTIVO',"
-                "'sara.mama@gmail.com',NULL,'LOPEZ')"
+                "'sara.mama@gmail.com',NULL,'LOPEZ',NULL)"
             )
         )
         c.execute(
@@ -442,3 +446,111 @@ def test_nine_year_old_gets_the_dengue_reminder(engine_ninos):
 def test_dengue_note_only_in_dengue_emails():
     c = construir_correo("Tomas", HITO["2m"], date(2026, 12, 9))
     assert "dengue" not in c.html.lower()
+
+
+# ---- SMS for children without email or with a bounced email ---------------------------------
+
+
+class FakeSms:
+    def __init__(self, ok=True):
+        self.enviados = []
+        self._ok = ok
+
+    def enviar(self, telefono, mensaje):
+        self.enviados.append((telefono, mensaje))
+        if self._ok:
+            return ResultadoSms(ok=True, message_id="<s>")
+        return ResultadoSms(ok=False, error="not_enough_credits")
+
+
+class FakeCorreoRebotes(FakeCorreo):
+    def __init__(self, rebotes=()):
+        super().__init__()
+        self._rebotes = list(rebotes)
+
+    def rebotes(self, desde, hasta):
+        return self._rebotes
+
+
+def test_sms_vaccine_message_fits_one_sms_for_every_milestone():
+    for hito in ESQUEMA:
+        texto = mensaje_vacuna("Maria Fernanda De La Hoz Castañeda", hito, date(2026, 12, 9))
+        assert len(texto) <= 160 and es_gsm7(texto), (hito.clave, texto)
+        assert "IPS SISM" in texto and "09/12" in texto and "carnet" in texto
+
+
+def test_child_without_email_gets_one_sms_per_milestone(engine_ninos):
+    from datetime import timedelta
+
+    reg, sms = RegistroVacunacion(":memory:"), FakeSms()
+    for dias in (0, 1):
+        ejecutar(
+            _settings(),
+            engine_ninos,
+            FakeCorreoRebotes(),
+            reg,
+            reloj=lambda d=dias: A_LAS_7 + timedelta(days=d),
+            sms=sms,
+        )
+    ((telefono, texto),) = sms.enviados
+    assert telefono == "573000000023" and "EVA DIAZ" in texto and "2 meses" in texto
+    assert reg.estado_sms(23, "2m") == "SMS enviado"
+
+
+def test_failed_sms_is_retried_next_day(engine_ninos):
+    from datetime import timedelta
+
+    reg = RegistroVacunacion(":memory:")
+    ejecutar(
+        _settings(),
+        engine_ninos,
+        FakeCorreoRebotes(),
+        reg,
+        reloj=lambda: A_LAS_7,
+        sms=FakeSms(ok=False),
+    )
+    assert reg.estado_sms(23, "2m") == "SMS no enviado (not_enough_credits)"
+    otro = FakeSms()
+    ejecutar(
+        _settings(),
+        engine_ninos,
+        FakeCorreoRebotes(),
+        reg,
+        reloj=lambda: A_LAS_7 + timedelta(days=1),
+        sms=otro,
+    )
+    assert len(otro.enviados) == 1 and reg.estado_sms(23, "2m") == "SMS enviado"
+
+
+def test_bounced_email_gets_an_sms(engine_ninos):
+    reg = RegistroVacunacion(":memory:")
+    reg.registrar(20, "2m", A_LAS_7, True, "<rebotado>", None, "COOSALUD")  # sent earlier today
+    sms = FakeSms()
+    r = ejecutar(
+        _settings(),
+        engine_ninos,
+        FakeCorreoRebotes([("<rebotado>", "hardBounces")]),
+        reg,
+        reloj=lambda: A_LAS_7,
+        sms=sms,
+    )
+    telefonos = [t for t, _ in sms.enviados]
+    assert "573000000020" in telefonos and "573000000023" in telefonos
+    assert r.sms_enviados == 2 and reg.estado_sms(20, "2m") == "SMS enviado"
+
+
+def test_without_sms_client_nothing_is_sent(engine_ninos):
+    reg = RegistroVacunacion(":memory:")
+    r = ejecutar(_settings(), engine_ninos, FakeCorreo(), reg, reloj=lambda: A_LAS_7)
+    assert r.sms_enviados == 0 and reg.estado_sms(23, "2m") is None
+
+
+def test_dry_run_sms_records_nothing(engine_ninos):
+    from app.brevo_sms import ClienteSmsBrevo
+
+    s = _settings(dry_run=True, brevo_sms_api_key="k", brevo_sms_sender="IPSSISM")
+    reg = RegistroVacunacion(":memory:")
+    ejecutar(
+        s, engine_ninos, FakeCorreoRebotes(), reg, reloj=lambda: A_LAS_7, sms=ClienteSmsBrevo(s)
+    )
+    assert reg.estado_sms(23, "2m") is None
