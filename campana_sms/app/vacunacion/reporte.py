@@ -1,7 +1,8 @@
 """Daily statistics email of the vaccination reminders, pivoted by PyM EPS.
 
-Rows: every vaccine/dose of the schedule (an email for a milestone counts once for each
-vaccine it lists). Columns: each PyM EPS (app.eps.EPS_PYM) plus a total. The email body has
+Rows: every vaccine/dose of the schedule (an email or SMS for a milestone counts once for each
+vaccine it lists). Columns: each PyM EPS (app.eps.EPS_PYM) plus a total, each split into
+emails and SMS (SMS go to children without email or whose email bounced). The email body has
 only counts; the attached Excel lists each child emailed that day (document, names, birth date,
 sex, EPS, phone, email, vaccines due) for the vaccination team. DNA Plus is read-only.
 """
@@ -9,7 +10,7 @@ sex, EPS, phone, email, vaccines due) for the vaccination team. DNA Plus is read
 import html
 import logging
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from io import BytesIO
 from zoneinfo import ZoneInfo
@@ -56,6 +57,7 @@ _ANCHOS = (10, 16, 34, 13, 6, 12, 14, 32, 12, 70, 26)
 _TH = "padding:6px 8px;border:1px solid #d9e2ec;background:#1f4e78;color:#fff;text-align:left"
 _TD = "padding:6px 8px;border:1px solid #d9e2ec"
 _NUM = _TD + ";text-align:right"
+_SUB = _TH + ";text-align:right;font-weight:normal;font-size:12px"
 
 
 @dataclass(frozen=True)
@@ -64,19 +66,28 @@ class Estadisticas:
     correos: Counter  # (hito, eps) -> successful emails
     fallidos: int
     columnas: list[str]  # EPS columns, PyM EPS first
+    sms: Counter = field(default_factory=Counter)  # (hito, eps) -> successful SMS
 
     def total(self, eps: str | None = None) -> int:
         return sum(n for (_, e), n in self.correos.items() if eps is None or e == eps)
 
+    def total_sms(self, eps: str | None = None) -> int:
+        return sum(n for (_, e), n in self.sms.items() if eps is None or e == eps)
 
-def calcular(envios: list[tuple[str, str, bool]], dia: date) -> Estadisticas:
+
+def calcular(
+    envios: list[tuple[str, str, bool]], dia: date, sms: list[tuple[str, str]] = ()
+) -> Estadisticas:
+    """envios: (hito, eps, ok) of the day's emails; sms: (hito, eps) of the day's SMS sent."""
     correos = Counter((hito, eps) for hito, eps, ok in envios if ok)
-    extra = sorted({eps for _, eps in correos} - set(EPS_PYM.values()))
+    por_sms = Counter(sms)
+    extra = sorted({eps for _, eps in correos + por_sms} - set(EPS_PYM.values()))
     return Estadisticas(
         dia=dia,
         correos=correos,
         fallidos=sum(1 for _, _, ok in envios if not ok),
         columnas=list(EPS_PYM.values()) + extra,
+        sms=por_sms,
     )
 
 
@@ -86,7 +97,6 @@ def construir(
     pie_url: str | None = None,
     sin_correo: int | None = None,
     rebotados: int | None = None,
-    sms: int | None = None,
 ) -> Correo:
     """sin_correo/rebotados: children listed in the Excel for a call (None: not computed)."""
     e = html.escape
@@ -95,7 +105,6 @@ def construir(
         for etiqueta, n in (
             ("Niños sin correo", sin_correo),
             ("Correos rebotados", rebotados),
-            ("SMS enviados (sin correo o rebotados)", sms),
         )
         if n is not None
     )
@@ -104,24 +113,37 @@ def construir(
             '<p style="color:#52606d;font-size:13px">Los niños sin correo y los correos '
             "rebotados van en el Excel adjunto con su teléfono, para contactarlos.</p>"
         )
-    total = est.total()
+    total, total_sms = est.total(), est.total_sms()
     asunto = (
         f"Vacunación PAI – correos enviados – {fecha_larga(est.dia)} de {est.dia.year} – {total}"
     )
-    encabezado = "".join(f'<th style="{_TH}">{e(c)}</th>' for c in est.columnas)
+    grupos = est.columnas + ["Total"]
+    encabezado = "".join(
+        f'<th style="{_TH};text-align:center" colspan="2">{e(c)}</th>' for c in grupos
+    )
+    subencabezado = f'<th style="{_SUB}">Correo</th><th style="{_SUB}">SMS</th>' * len(grupos)
+
+    def par(correos: int, sms: int, negrita: bool = False) -> str:
+        a, b = ("<b>", "</b>") if negrita else ("", "")
+        return f'<td style="{_NUM}">{a}{correos}{b}</td><td style="{_NUM}">{a}{sms}{b}</td>'
+
     filas = []
     for hito in ESQUEMA:
         for vacuna in hito.vacunas:
             celdas = "".join(
-                f'<td style="{_NUM}">{est.correos[(hito.clave, c)]}</td>' for c in est.columnas
+                par(est.correos[(hito.clave, c)], est.sms[(hito.clave, c)]) for c in est.columnas
             )
-            suma = sum(est.correos[(hito.clave, c)] for c in est.columnas)
+            suma = par(
+                sum(est.correos[(hito.clave, c)] for c in est.columnas),
+                sum(est.sms[(hito.clave, c)] for c in est.columnas),
+                negrita=True,
+            )
             filas.append(
                 f'<tr><td style="{_TD}">{e(hito.edad)}</td><td style="{_TD}">{e(vacuna.nombre)}</td>'
-                f'<td style="{_TD}">{e(vacuna.dosis)}</td>{celdas}'
-                f'<td style="{_NUM}"><b>{suma}</b></td></tr>'
+                f'<td style="{_TD}">{e(vacuna.dosis)}</td>{celdas}{suma}</tr>'
             )
-    totales = "".join(f'<td style="{_NUM}"><b>{est.total(c)}</b></td>' for c in est.columnas)
+    totales = "".join(par(est.total(c), est.total_sms(c), negrita=True) for c in est.columnas)
+    totales += par(total, total_sms, negrita=True)
     cuerpo = f"""<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f2933;max-width:760px">
 {_banner(cabecera_url, "IPS SISM - Programa Ampliado de Inmunizaciones")}
 <div style="padding:0 8px">
@@ -129,31 +151,36 @@ def construir(
 a las familias de niños capitados PyM.</p>
 <p style="font-size:18px;margin:8px 0"><b>Correos enviados: {total}</b>
 {"".join(f" &nbsp;·&nbsp; {e(c)}: <b>{est.total(c)}</b>" for c in est.columnas)}</p>
+<p style="font-size:18px;margin:8px 0"><b>SMS enviados: {total_sms}</b>
+{"".join(f" &nbsp;·&nbsp; {e(c)}: <b>{est.total_sms(c)}</b>" for c in est.columnas)}
+<br><span style="color:#52606d;font-size:13px">(niños sin correo o con correo rebotado)</span></p>
 <p>Correos que fallaron: <b>{est.fallidos}</b></p>
 {extra_html}
 <table style="border-collapse:collapse;margin:10px 0">
-<tr><th style="{_TH}">Edad</th><th style="{_TH}">Vacuna</th><th style="{_TH}">Dosis</th>{encabezado}<th style="{_TH}">Total</th></tr>
+<tr><th style="{_TH}" rowspan="2">Edad</th><th style="{_TH}" rowspan="2">Vacuna</th><th style="{_TH}" rowspan="2">Dosis</th>{encabezado}</tr>
+<tr>{subencabezado}</tr>
 {"".join(filas)}
-<tr><td style="{_TD}" colspan="3"><b>Correos enviados</b></td>{totales}<td style="{_NUM}"><b>{total}</b></td></tr>
+<tr><td style="{_TD}" colspan="3"><b>Mensajes enviados</b></td>{totales}</tr>
 </table>
-<p style="color:#52606d;font-size:12px">Cada correo corresponde a una edad del esquema e incluye todas sus
-vacunas; por eso un correo suma en cada vacuna de su edad. La fila "Correos enviados" cuenta correos.</p>
+<p style="color:#52606d;font-size:12px">Cada correo o SMS corresponde a una edad del esquema e incluye todas
+sus vacunas; por eso un mensaje suma en cada vacuna de su edad. La fila "Mensajes enviados" cuenta
+correos y SMS. El SMS se envía a los niños sin correo o cuyo correo rebotó.</p>
 </div>
 {_banner(pie_url, "IPS SISM - Cra 19 #26B-53, Los Naranjos")}
 </div>"""
     lineas = [f"Correos de vacunación enviados el {fecha_larga(est.dia)}: {total}"]
     lineas += [f"  {c}: {est.total(c)}" for c in est.columnas]
+    lineas.append(f"SMS enviados: {total_sms}")
+    lineas += [f"  {c}: {est.total_sms(c)}" for c in est.columnas]
     lineas.append(f"Fallidos: {est.fallidos}")
     if sin_correo is not None:
         lineas.append(f"Niños sin correo: {sin_correo}")
     if rebotados is not None:
         lineas.append(f"Correos rebotados: {rebotados}")
-    if sms is not None:
-        lineas.append(f"SMS enviados: {sms}")
     for hito in ESQUEMA:
-        n = {c: est.correos[(hito.clave, c)] for c in est.columnas}
-        if any(n.values()):
-            detalle = ", ".join(f"{c} {v}" for c, v in n.items())
+        n = {c: (est.correos[(hito.clave, c)], est.sms[(hito.clave, c)]) for c in est.columnas}
+        if any(a or b for a, b in n.values()):
+            detalle = ", ".join(f"{c} correo {a} / SMS {b}" for c, (a, b) in n.items())
             lineas.append(f"- {hito.edad}: {detalle}")
     return Correo(asunto, cuerpo, "\n".join(lineas))
 
@@ -252,7 +279,6 @@ class _Detalle:
     adjuntos: tuple = ()
     sin_correo: int | None = None
     rebotados: int | None = None
-    sms: int | None = None
     rebotes_ids: tuple[str, ...] = ()
 
 
@@ -301,7 +327,6 @@ def _detalle(engine: Engine | None, registro, cliente, inicio: datetime, dia: da
         adjuntos,
         len(sin_correo),
         len(nuevos),
-        registro.sms_entre(inicio, fin),
         tuple(nuevos) if adjuntos else (),
     )
 
@@ -320,8 +345,14 @@ def enviar_reporte_del_dia(
         logger.info("vaccination stats for %s already sent", dia)
         return "skipped"
     inicio = datetime.combine(dia, time.min, tzinfo=zona).astimezone(UTC)
-    est = calcular(registro.envios_entre(inicio, inicio + timedelta(days=1)), dia)
-    if settings.reporte_solo_con_envios and est.total() == 0 and est.fallidos == 0:
+    fin = inicio + timedelta(days=1)
+    est = calcular(registro.envios_entre(inicio, fin), dia, registro.sms_entre(inicio, fin))
+    if (
+        settings.reporte_solo_con_envios
+        and est.total() == 0
+        and est.total_sms() == 0
+        and est.fallidos == 0
+    ):
         logger.info("vaccination stats for %s skipped: no emails", dia)
         return "skipped"
     try:
@@ -335,7 +366,6 @@ def enviar_reporte_del_dia(
             settings.vacunacion_img_pie_url,
             sin_correo=detalle.sin_correo,
             rebotados=detalle.rebotados,
-            sms=detalle.sms,
         )
         if detalle.adjuntos:
             correo = replace(correo, adjuntos=detalle.adjuntos)

@@ -286,4 +286,6 @@ def test_excel_and_body_show_the_sms_status(tmp_path):
     por_doc = {f[1]: f for f in filas[1:]}
     assert por_doc["1100000003"][10] == "Sin correo registrado · SMS enviado"
     assert por_doc["1100000009"][10].endswith("· SMS no enviado (not_enough_credits)")
-    assert "SMS enviados (sin correo o rebotados): <b>1</b>" in correo.enviados[0][1].html
+    html = correo.enviados[0][1].html
+    # SMS logged without eps (older rows) take it from the no-email log
+    assert "<b>SMS enviados: 1</b>" in html and "COOSALUD: <b>1</b>" in html

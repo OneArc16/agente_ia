@@ -83,9 +83,58 @@ def test_report_email_has_every_vaccine_row_and_eps_columns():
         assert texto in c.html, texto
     filas_vacuna = sum(len(h.vacunas) for h in ESQUEMA)
     assert filas_vacuna == 29  # 26 under-5 doses + 3 dengue milestones
-    assert c.html.count("<tr>") == 1 + filas_vacuna + 1  # header + vaccine/dose rows + totals
-    fila = c.html[c.html.index(">Rotavirus<") :]
-    assert [fila.split(">")[i].split("<")[0] for i in (5, 7, 10)] == ["2", "1", "3"]
+    assert c.html.count("<tr>") == 2 + filas_vacuna + 1  # 2 header rows + vaccine rows + totals
+    # COOSALUD correo/SMS, FOMAG correo/SMS, Total correo/SMS
+    assert _celdas(c.html, ">Rotavirus<") == ["2", "0", "1", "0", "3", "0"]
+
+
+def _celdas(html: str, desde: str) -> list[str]:
+    fila = html[html.index(desde) :].split("</tr>")[0]
+    return [t.split("<")[0] for t in fila.split(">") if t.split("<")[0].strip().isdigit()]
+
+
+def test_report_splits_each_eps_into_emails_and_sms():
+    sms = [("2m", "COOSALUD"), ("2m", "FOMAG"), ("2m", "FOMAG"), ("4m", "FOMAG")]
+    est = calcular(ENVIOS, DIA, sms)
+    assert (est.total_sms(), est.total_sms("COOSALUD"), est.total_sms("FOMAG")) == (4, 1, 3)
+    c = construir(est)
+    assert "<b>SMS enviados: 4</b>" in c.html and "FOMAG: <b>3</b>" in c.html
+    assert c.html.count(">Correo</th>") == c.html.count(">SMS</th>") == 3
+    assert _celdas(c.html, ">Rotavirus<") == ["2", "1", "1", "2", "3", "3"]
+    assert _celdas(c.html, ">Mensajes enviados<") == ["2", "1", "2", "3", "4", "4"]
+    assert "- 2 meses: COOSALUD correo 2 / SMS 1, FOMAG correo 1 / SMS 2" in c.texto
+    assert "SMS enviados: 4\n  COOSALUD: 1\n  FOMAG: 3" in c.texto
+
+
+def test_sms_log_returns_milestone_and_eps():
+    reg = RegistroVacunacion(":memory:")
+    reg.registrar_sms(1, "2m", "sin_correo", A_LAS_7, True, "<s>", None, "FOMAG")
+    reg.registrar_sms(2, "2m", "rebote", A_LAS_7, True, "<s>", None)  # old row: no eps
+    reg.registrar(2, "2m", A_LAS_7, True, "<m>", None, "COOSALUD")
+    reg.registrar_sms(3, "2m", "sin_correo", A_LAS_7, False, None, "x", "FOMAG")  # failed
+    reg.registrar_sms(4, "4m", "sin_correo", A_LAS_7, True, "<s>", None)  # no eps anywhere
+    inicio = datetime(2026, 12, 2, 5, 0, tzinfo=UTC)
+    assert sorted(reg.sms_entre(inicio, inicio.replace(day=3))) == [
+        ("2m", "COOSALUD"),
+        ("2m", "FOMAG"),
+        ("4m", "SIN EPS"),
+    ]
+
+
+def test_old_sms_log_without_eps_is_migrated(tmp_path):
+    ruta = tmp_path / "viejo.sqlite3"
+    con = sqlite3.connect(ruta)
+    con.execute(
+        "CREATE TABLE sms_vacuna (id_usuario INTEGER NOT NULL, hito TEXT NOT NULL, "
+        "motivo TEXT NOT NULL, enviado_en TEXT NOT NULL, ok INTEGER NOT NULL, message_id TEXT, "
+        "error TEXT, PRIMARY KEY (id_usuario, hito))"
+    )
+    con.commit()
+    con.close()
+    reg = RegistroVacunacion(str(ruta))
+    reg.registrar_sms(1, "2m", "sin_correo", A_LAS_7, True, "<s>", None, "FOMAG")
+    inicio = datetime(2026, 12, 2, 5, 0, tzinfo=UTC)
+    assert reg.sms_entre(inicio, inicio.replace(day=3)) == [("2m", "FOMAG")]
 
 
 def test_unknown_eps_gets_its_own_column():
@@ -157,6 +206,13 @@ def test_failed_send_is_retried_next_run(tmp_path):
     s = _settings(tmp_path)
     fallo = FakeCorreo(ResultadoCorreo(ok=False, error="invalid_parameter"))
     assert enviar_reporte_del_dia(s, reg, fallo, A_LAS_7) == "failed"
+    assert enviar_reporte_del_dia(s, reg, FakeCorreo(), A_LAS_7) == "sent"
+
+
+def test_optional_skip_keeps_a_day_with_only_sms(tmp_path):
+    reg = RegistroVacunacion(":memory:")
+    reg.registrar_sms(1, "2m", "sin_correo", A_LAS_7, True, "<s>", None, "FOMAG")
+    s = _settings(tmp_path, reporte_solo_con_envios=True)
     assert enviar_reporte_del_dia(s, reg, FakeCorreo(), A_LAS_7) == "sent"
 
 

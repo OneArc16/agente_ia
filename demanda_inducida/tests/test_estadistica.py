@@ -77,12 +77,33 @@ def test_email_has_a_row_per_life_course_and_a_column_per_insurer():
         "Correos que fallaron: <b>1</b>",
     ):
         assert texto in c.html, texto
-    assert c.html.count("<tr>") == 1 + 6 + 2  # header + life courses + patients + emails
-    fila = c.html[c.html.index(">Adultez (29 a 59 años)<") :]
-    assert [fila.split(">")[i].split("<")[0] for i in (3, 5, 8)] == ["2", "0", "2"]
-    assert "Adultez (29 a 59 años): COOSALUD 2, FOMAG 0" in c.texto
+    assert c.html.count("<tr>") == 2 + 6 + 2  # 2 header rows + life courses + patients + emails
+    # COOSALUD correo/SMS, FOMAG correo/SMS, Total correo/SMS
+    assert _celdas(c.html, ">Adultez (29 a 59 años)<") == ["2", "0", "0", "0", "2", "0"]
+    assert "Adultez (29 a 59 años): COOSALUD correo 2 / SMS 0, FOMAG correo 0 / SMS 0" in c.texto
     for quitado in ("Invitaciones", "Recordatorios", "Últimos avisos"):
         assert quitado not in c.html and quitado not in c.texto
+
+
+def _celdas(html: str, desde: str) -> list[str]:
+    fila = html[html.index(desde) :].split("</tr>")[0]
+    return [t.split("<")[0] for t in fila.split(">") if t.split("<")[0].strip().isdigit()]
+
+
+def test_each_insurer_is_split_into_emails_and_sms():
+    reg = _registro()
+    inicio = datetime(2026, 12, 3, 5, 0, tzinfo=UTC)
+    sms = [("vejez", "FOMAG"), ("vejez", "FOMAG"), ("adultez", "COOSALUD")]
+    est = calcular(reg.detalle_entre(inicio, inicio.replace(day=4)), DIA, sms)
+    assert (est.total_sms(), est.total_sms("COOSALUD"), est.total_sms("FOMAG")) == (3, 1, 2)
+    c = construir(est)
+    assert "<b>SMS enviados: 3</b>" in c.html and "FOMAG: <b>2</b>" in c.html
+    assert c.html.count(">Correo</th>") == c.html.count(">SMS</th>") == 3
+    assert _celdas(c.html, ">Adultez (29 a 59 años)<") == ["2", "1", "0", "0", "2", "1"]
+    assert _celdas(c.html, ">Vejez (60 años y más)<") == ["0", "0", "0", "2", "0", "2"]
+    assert _celdas(c.html, ">Pacientes invitados<") == ["3", "1", "1", "2", "4", "3"]
+    assert _celdas(c.html, ">Mensajes enviados<") == ["2", "1", "1", "2", "3", "3"]
+    assert "SMS enviados: 3\n  COOSALUD: 1\n  FOMAG: 2" in c.texto
 
 
 def test_email_has_no_patient_data():
@@ -260,7 +281,8 @@ def test_statistics_show_sms_in_body_and_excel(tmp_path):
     cliente = FakeCliente()
     enviar_estadistica_del_dia(_settings(tmp_path), reg, cliente, A_LAS_9, engine=_engine())
     correo = cliente.enviados[0][1]
-    assert "Pacientes avisados por SMS: <b>1</b>" in correo.html
+    assert "<b>SMS enviados: 1</b>" in correo.html  # the failed SMS is not counted
+    assert _celdas(correo.html, ">Vejez (60 años y más)<") == ["0", "0", "0", "1", "0", "1"]
     _, filas = _excel(correo)
     estados = [f[9] for f in filas[1:]]
     assert "SMS enviado (sin correo)" in estados

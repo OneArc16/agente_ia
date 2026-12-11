@@ -1,5 +1,6 @@
 """Daily statistics email of the induced-demand emails (valoración integral), sent right after
-the day's run: rows = life course, columns = insurer (PyM EPS), cell = patients invited.
+the day's run: rows = life course, columns = insurer (PyM EPS) split into email and SMS,
+cell = patients invited (SMS go to patients without email or whose email bounced).
 
 A family email lists several patients, so it counts once in each patient's life course; the
 "Correos enviados" row counts emails. The body has only counts; the attached Excel lists each
@@ -10,7 +11,7 @@ for the PyM team. DNA Plus is read-only.
 import html
 import logging
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from io import BytesIO
 from zoneinfo import ZoneInfo
@@ -66,6 +67,7 @@ _ANCHOS = (10, 16, 34, 13, 6, 28, 12, 14, 32, 36)
 _TH = "padding:6px 8px;border:1px solid #d9e2ec;background:#1f4e78;color:#fff;text-align:left"
 _TD = "padding:6px 8px;border:1px solid #d9e2ec"
 _NUM = _TD + ";text-align:right"
+_SUB = _TH + ";text-align:right;font-weight:normal;font-size:12px"
 
 
 def fecha_larga(dia: date) -> str:
@@ -80,17 +82,30 @@ class Estadisticas:
     correos_eps: Counter  # eps -> successful emails
     fallidos: int  # failed emails
     columnas: list[str]  # insurer columns, PyM EPS first
+    sms: Counter = field(default_factory=Counter)  # (curso, eps) -> patients sent an SMS
 
     def total(self, eps: str | None = None, curso: str | None = None) -> int:
-        return sum(
-            n
-            for (c, e), n in self.pacientes.items()
-            if (eps is None or e == eps) and (curso is None or c == curso)
-        )
+        return _suma(self.pacientes, eps, curso)
+
+    def total_sms(self, eps: str | None = None, curso: str | None = None) -> int:
+        return _suma(self.sms, eps, curso)
 
 
-def calcular(filas: list[tuple[str, str, str | None, int, bool]], dia: date) -> Estadisticas:
-    """filas: (curso, eps, message_id, paso, ok) of the day's attempts (one per patient)."""
+def _suma(contador: Counter, eps: str | None, curso: str | None) -> int:
+    return sum(
+        n
+        for (c, e), n in contador.items()
+        if (eps is None or e == eps) and (curso is None or c == curso)
+    )
+
+
+def calcular(
+    filas: list[tuple[str, str, str | None, int, bool]],
+    dia: date,
+    sms: list[tuple[str, str]] = (),
+) -> Estadisticas:
+    """filas: (curso, eps, message_id, paso, ok) of the day's attempts (one per patient);
+    sms: (curso, eps) of each SMS sent that day."""
     pacientes: Counter = Counter()
     correos: dict[str, str] = {}  # message -> eps of its first patient
     fallidos: set[str] = set()
@@ -101,7 +116,8 @@ def calcular(filas: list[tuple[str, str, str | None, int, bool]], dia: date) -> 
             continue
         pacientes[(curso, eps)] += 1
         correos.setdefault(clave, eps)
-    extra = sorted({e for _, e in pacientes} - set(EPS_PYM.values()))
+    por_sms = Counter(sms)
+    extra = sorted({e for _, e in pacientes + por_sms} - set(EPS_PYM.values()))
     return Estadisticas(
         dia=dia,
         pacientes=pacientes,
@@ -109,6 +125,7 @@ def calcular(filas: list[tuple[str, str, str | None, int, bool]], dia: date) -> 
         correos_eps=Counter(correos.values()),
         fallidos=len(fallidos),
         columnas=list(EPS_PYM.values()) + extra,
+        sms=por_sms,
     )
 
 
@@ -116,26 +133,34 @@ def construir(
     est: Estadisticas,
     cabecera_url: str | None = None,
     pie_url: str | None = None,
-    sms: int | None = None,
 ) -> Correo:
-    """sms: patients reached by SMS that day (None: SMS not reported)."""
     e = html.escape
     asunto = (
         "Demanda inducida Valoración Integral – correos enviados – "
         f"{fecha_larga(est.dia)} – {est.correos}"
     )
-    encabezado = "".join(f'<th style="{_TH}">{e(c)}</th>' for c in est.columnas)
+    total_sms = est.total_sms()
+    grupos = est.columnas + ["Total"]
+    encabezado = "".join(
+        f'<th style="{_TH};text-align:center" colspan="2">{e(c)}</th>' for c in grupos
+    )
+    subencabezado = f'<th style="{_SUB}">Correo</th><th style="{_SUB}">SMS</th>' * len(grupos)
+
+    def par(correo: int, sms: int, negrita: bool = False) -> str:
+        a, b = ("<b>", "</b>") if negrita else ("", "")
+        return f'<td style="{_NUM}">{a}{correo}{b}</td><td style="{_NUM}">{a}{sms}{b}</td>'
+
     filas = []
     for curso, etiqueta in CURSOS_ETIQUETA.items():
-        celdas = "".join(
-            f'<td style="{_NUM}">{est.pacientes[(curso, c)]}</td>' for c in est.columnas
-        )
-        filas.append(
-            f'<tr><td style="{_TD}">{e(etiqueta)}</td>{celdas}'
-            f'<td style="{_NUM}"><b>{est.total(curso=curso)}</b></td></tr>'
-        )
-    pacientes = "".join(f'<td style="{_NUM}"><b>{est.total(c)}</b></td>' for c in est.columnas)
-    correos = "".join(f'<td style="{_NUM}"><b>{est.correos_eps[c]}</b></td>' for c in est.columnas)
+        celdas = "".join(par(est.pacientes[(curso, c)], est.sms[(curso, c)]) for c in est.columnas)
+        total = par(est.total(curso=curso), est.total_sms(curso=curso), negrita=True)
+        filas.append(f'<tr><td style="{_TD}">{e(etiqueta)}</td>{celdas}{total}</tr>')
+    pacientes = "".join(par(est.total(c), est.total_sms(c), negrita=True) for c in est.columnas)
+    pacientes += par(est.total(), total_sms, negrita=True)
+    mensajes = "".join(
+        par(est.correos_eps[c], est.total_sms(c), negrita=True) for c in est.columnas
+    )
+    mensajes += par(est.correos, total_sms, negrita=True)
     cuerpo = f"""<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f2933;max-width:760px">
 {_banner(cabecera_url, "IPS SISM - Su salud en buenas manos")}
 <div style="padding:0 8px">
@@ -143,17 +168,21 @@ def construir(
 <b>{e(fecha_larga(est.dia))}</b> a los pacientes capitados PyM.</p>
 <p style="font-size:18px;margin:8px 0"><b>Correos enviados: {est.correos}</b>
 {"".join(f" &nbsp;·&nbsp; {e(c)}: <b>{est.correos_eps[c]}</b>" for c in est.columnas)}</p>
+<p style="font-size:18px;margin:8px 0"><b>SMS enviados: {total_sms}</b>
+{"".join(f" &nbsp;·&nbsp; {e(c)}: <b>{est.total_sms(c)}</b>" for c in est.columnas)}
+<br><span style="color:#52606d;font-size:13px">(pacientes sin correo o con correo rebotado)</span></p>
 <p>Correos que fallaron: <b>{est.fallidos}</b></p>
-{f'<p>Pacientes avisados por SMS: <b>{sms}</b> <span style="color:#52606d;font-size:13px">(sin correo o con correo rebotado)</span></p>' if sms is not None else ""}
 <table style="border-collapse:collapse;margin:10px 0">
-<tr><th style="{_TH}">Curso de vida</th>{encabezado}<th style="{_TH}">Total</th></tr>
+<tr><th style="{_TH}" rowspan="2">Curso de vida</th>{encabezado}</tr>
+<tr>{subencabezado}</tr>
 {"".join(filas)}
-<tr><td style="{_TD}"><b>Pacientes invitados</b></td>{pacientes}<td style="{_NUM}"><b>{est.total()}</b></td></tr>
-<tr><td style="{_TD}"><b>Correos enviados</b></td>{correos}<td style="{_NUM}"><b>{est.correos}</b></td></tr>
+<tr><td style="{_TD}"><b>Pacientes invitados</b></td>{pacientes}</tr>
+<tr><td style="{_TD}"><b>Mensajes enviados</b></td>{mensajes}</tr>
 </table>
-<p style="color:#52606d;font-size:12px">Cada celda cuenta pacientes invitados. Los pacientes que comparten
-correo reciben un solo correo familiar, que suma en el curso de vida de cada integrante; la fila
-"Correos enviados" cuenta correos.</p>
+<p style="color:#52606d;font-size:12px">Cada celda cuenta pacientes invitados por correo o por SMS (el SMS
+va a los pacientes sin correo o cuyo correo rebotó). Los pacientes que comparten correo reciben un
+solo correo familiar, que suma en el curso de vida de cada integrante; la fila "Mensajes enviados"
+cuenta correos y SMS.</p>
 </div>
 {_banner(pie_url, "IPS SISM - Cra 19 #26B-53, Los Naranjos")}
 </div>"""
@@ -162,12 +191,15 @@ correo reciben un solo correo familiar, que suma en el curso de vida de cada int
         f"{est.correos}"
     ]
     lineas += [f"  {c}: {est.correos_eps[c]}" for c in est.columnas]
+    lineas.append(f"SMS enviados: {total_sms}")
+    lineas += [f"  {c}: {est.total_sms(c)}" for c in est.columnas]
     lineas.append(f"Fallidos: {est.fallidos}")
-    if sms is not None:
-        lineas.append(f"Pacientes avisados por SMS: {sms}")
     lineas.append("Pacientes invitados por curso de vida:")
     for curso, etiqueta in CURSOS_ETIQUETA.items():
-        detalle = ", ".join(f"{c} {est.pacientes[(curso, c)]}" for c in est.columnas)
+        detalle = ", ".join(
+            f"{c} correo {est.pacientes[(curso, c)]} / SMS {est.sms[(curso, c)]}"
+            for c in est.columnas
+        )
         lineas.append(f"- {etiqueta}: {detalle}")
     return Correo(asunto, cuerpo, "\n".join(lineas))
 
@@ -290,18 +322,14 @@ def enviar_estadistica_del_dia(
         logger.info("induced demand stats for %s already sent", dia)
         return "skipped"
     inicio = datetime.combine(dia, time.min, tzinfo=zona).astimezone(UTC)
-    est = calcular(registro.detalle_entre(inicio, inicio + timedelta(days=1)), dia)
+    fin = inicio + timedelta(days=1)
+    sms = [(c, e) for _, c, e, _, ok, _ in registro.sms_entre(inicio, fin) if ok]
+    est = calcular(registro.detalle_entre(inicio, fin), dia, sms)
     try:
         destinatarios = settings.destinatarios_reporte
         if not destinatarios:
             raise ValueError("no recipients (destinatarios.txt missing or empty)")
-        sms = sum(1 for *_, ok, _ in registro.sms_entre(inicio, inicio + timedelta(days=1)) if ok)
-        correo = construir(
-            est,
-            settings.img_cabecera_url,
-            settings.img_pie_url,
-            sms=sms if (settings.sms_demanda or sms) else None,
-        )
+        correo = construir(est, settings.img_cabecera_url, settings.img_pie_url)
         adjuntos = _adjunto(engine, registro, inicio, dia)
         if adjuntos:
             correo = replace(correo, adjuntos=adjuntos)

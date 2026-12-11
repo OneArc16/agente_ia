@@ -91,6 +91,9 @@ class RegistroVacunacion:
                    enviado_en TEXT NOT NULL, ok INTEGER NOT NULL, message_id TEXT, error TEXT,
                    PRIMARY KEY (id_usuario, hito))"""
         )
+        columnas = {f[1] for f in self._conn.execute("PRAGMA table_info(sms_vacuna)")}
+        if "eps" not in columnas:  # added later: older rows get it from the email/no-email log
+            self._conn.execute("ALTER TABLE sms_vacuna ADD COLUMN eps TEXT")
         # Bounced reminders already listed in a daily Excel
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS rebotes_reportados "
@@ -170,11 +173,12 @@ class RegistroVacunacion:
         ok: bool,
         message_id: str | None,
         error: str | None,
+        eps: str | None = None,
     ) -> None:
         self._conn.execute(
             "INSERT OR REPLACE INTO sms_vacuna "
-            "(id_usuario, hito, motivo, enviado_en, ok, message_id, error) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "(id_usuario, hito, motivo, enviado_en, ok, message_id, error, eps) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 id_usuario,
                 hito,
@@ -183,6 +187,7 @@ class RegistroVacunacion:
                 int(ok),
                 message_id,
                 error,
+                eps,
             ),
         )
 
@@ -196,13 +201,23 @@ class RegistroVacunacion:
             return None
         return "SMS enviado" if fila[0] else f"SMS no enviado ({fila[1] or 'error'})"
 
-    def sms_entre(self, desde: datetime, hasta: datetime) -> int:
-        """Successful SMS in [desde, hasta)."""
-        (n,) = self._conn.execute(
-            "SELECT COUNT(*) FROM sms_vacuna WHERE ok = 1 AND enviado_en >= ? AND enviado_en < ?",
+    def sms_entre(self, desde: datetime, hasta: datetime) -> list[tuple[str, str]]:
+        """(hito, eps) of every successful SMS in [desde, hasta).
+
+        SMS logged before the eps column existed take it from the no-email or email log."""
+        filas = self._conn.execute(
+            """SELECT s.hito, COALESCE(
+                   s.eps,
+                   (SELECT c.eps FROM sin_correo c
+                    WHERE c.id_usuario = s.id_usuario AND c.hito = s.hito),
+                   (SELECT r.eps FROM recordatorios_vacuna r
+                    WHERE r.id_usuario = s.id_usuario AND r.hito = s.hito AND r.eps IS NOT NULL
+                    ORDER BY r.ok DESC, r.id DESC LIMIT 1),
+                   'SIN EPS')
+               FROM sms_vacuna s WHERE s.ok = 1 AND s.enviado_en >= ? AND s.enviado_en < ?""",
             (desde.astimezone(UTC).isoformat(), hasta.astimezone(UTC).isoformat()),
-        ).fetchone()
-        return n
+        )
+        return [(h, e) for h, e in filas]
 
     def reporte_enviado(self, dia: date) -> bool:
         return (
@@ -279,6 +294,7 @@ def _sms(sms, registro, nino: Nino, hito: Hito, fecha: date, motivo: str, reloj,
         resultado.ok,
         resultado.message_id,
         resultado.error,
+        nino.eps,
     )
     if resultado.ok:
         r.sms_enviados += 1
